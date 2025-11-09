@@ -17,6 +17,7 @@ $actualdatefrom=$_GET['actualdatefrom'];
 $actualdateto=$_GET['actualdateto'];
 $taskStatus=$_GET['taskStatus'];
 $taskType=$_GET['taskType'];
+$taskAssignee = isset($_GET['taskAssignee']) ? $_GET['taskAssignee'] : null;
 
 
 if (($subjectName == '')||($subjectName == null)||($subjectName== 'NULL')||($subjectName== 'null')){$subjectName=null;}
@@ -31,6 +32,7 @@ if (($actualdatefrom == '')||($actualdatefrom == null)||($actualdatefrom== 'NULL
 if (($actualdateto == '')||($actualdateto == null)||($actualdateto== 'NULL')||($actualdateto== 'null')){$actualdateto=null;}
 if (($taskStatus == '')||($taskStatus == null)||($taskStatus== 'NULL')||($taskStatus== 'null')){$taskStatus=null;}
 if (($taskType == '')||($taskType == null)||($taskType== 'NULL')||($taskType== 'null')){$taskType=null;}
+if (($taskAssignee == '')||($taskAssignee == null)||($taskAssignee== 'NULL')||($taskAssignee== 'null')){$taskAssignee=null;}
 
 
 
@@ -96,6 +98,12 @@ $rest="";
 		else
 		{$rest.=" AND pm_projecttasktb.istask  = '$taskType'  ";}
 	}
+	if($taskAssignee!="")
+	 {
+		if($rest==""){$rest.=" WHERE pm_taskassigneetb.assigneeid = '$taskAssignee' ";}
+		else
+		{$rest.=" AND pm_taskassigneetb.assigneeid = '$taskAssignee' ";}
+	}
 	
 	
 	// echo "Rest:".$rest."</br>";
@@ -119,6 +127,7 @@ $rest="";
 							<th>Deadline(expected)</th>
 							<th>Duration</th>
 							<th>Note</th>
+							<th>Resolution</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -131,7 +140,7 @@ $rest="";
 										   pm_projecttasktb.statusid,pm_projecttasktb.priorityid,pm_projecttasktb.createdbyid,pm_projecttasktb.datetimecreated,
 										   pm_projecttasktb.assignee,pm_projecttasktb.projectid,
 										   sys_taskclassificationtb.classification,sys_taskstatustb.statusname,sys_priorityleveltb.priorityname,
-										   sys_projecttb.projectname,pm_projecttasktb.percentdone,pm_taskassigneetb.assigneeid
+										   sys_projecttb.projectname,pm_projecttasktb.percentdone,pm_taskassigneetb.assigneeid,pm_projecttasktb.resolution
 									FROM pm_projecttasktb
 									LEFT JOIN sys_taskclassificationtb ON sys_taskclassificationtb.id=pm_projecttasktb.classificationid
 									LEFT JOIN sys_taskstatustb ON sys_taskstatustb.id=pm_projecttasktb.statusid
@@ -197,6 +206,11 @@ $rest="";
 							<td><?php echo $row['deadline'];?></td>
 							<td><?php echo $seconds_diff." days";?></td>
 							<td><?php echo $myEvaluation;?></td>
+							<td><?php 
+								echo (isset($row['resolution']) && !empty($row['resolution']) && $row['resolution'] !== 'NULL') 
+									? strip_tags(htmlspecialchars_decode($row['resolution'])) 
+									: 'No resolution yet'; 
+							?></td>
 						</tr>
 					</tbody>
 					<?php

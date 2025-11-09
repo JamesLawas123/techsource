@@ -40,14 +40,22 @@ function buildCommentTree($comments, $parentId = null) {
 
 $task_id = isset($_GET['taskId']) ? intval($_GET['taskId']) : 0;
 
-$sql = "SELECT t.*, u.username 
+$sql = "SELECT t.*, u.username, u.photo, u.user_firstname, u.user_lastname, u.emailadd,
+        (SELECT COUNT(*) FROM pm_thread_likes WHERE thread_id = t.id) as like_count,
+        EXISTS(SELECT 1 FROM pm_thread_likes WHERE thread_id = t.id AND user_id = ?) as user_liked
         FROM pm_threadtb t
         JOIN sys_usertb u ON t.createdbyid = u.id
-        WHERE t.taskid = $task_id
+        JOIN pm_projecttasktb pt ON t.taskid = pt.id
+        WHERE t.taskid = ?
         AND (t.type IS NULL OR t.type != 'file')
+        AND DATE(t.datetimecreated) >= DATE(pt.datetimecreated)
         ORDER BY t.datetimecreated DESC";
 
-$result = mysqli_query($mysqlconn, $sql);
+$stmt = mysqli_prepare($mysqlconn, $sql);
+$user_id = isset($_GET['userId']) ? intval($_GET['userId']) : 0;
+mysqli_stmt_bind_param($stmt, "ii", $user_id, $task_id);
+mysqli_stmt_execute($stmt);
+$result = mysqli_stmt_get_result($stmt);
 
 $comments = array();
 if (mysqli_num_rows($result) > 0) {
@@ -56,9 +64,16 @@ if (mysqli_num_rows($result) > 0) {
             'id' => $row['id'],
             'parent_id' => $row['parent_id'],
             'username' => $row['username'],
+            'firstname' => $row['user_firstname'],
+            'lastname' => $row['user_lastname'],
+            'email' => $row['emailadd'],
             'message' => $row['message'],
             'time' => time_elapsed_string($row['datetimecreated']),
-            'file_data' => $row['file_data']
+            'datetimecreated' => date('F j, Y', strtotime($row['datetimecreated'])),
+            'file_data' => $row['file_data'],
+            'photo' => !empty($row['photo']) ? "../" . $row['photo'] : "../assets/images/avatars/user.png",
+            'likes' => intval($row['like_count']),
+            'user_liked' => $row['user_liked'] == 1
         );
     }
 }

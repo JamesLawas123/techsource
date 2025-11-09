@@ -3,6 +3,18 @@
 include('../conn/db.php');
 session_start();
 
+    // Require PHPMailer
+    require_once '../phpmailer/src/PHPMailer.php';
+    require_once '../phpmailer/src/SMTP.php';
+    require_once '../phpmailer/src/Exception.php';
+    require_once('task_notification.php');
+
+    use PHPMailer\PHPMailer\PHPMailer;
+    use PHPMailer\PHPMailer\SMTP;
+    use PHPMailer\PHPMailer\Exception;
+
+require_once('email_utils.php');
+
 function addReply($mysqlconn, $taskId, $userId, $message, $subject = '', $parentId, $file = null) {
     $filePath = '';
     if ($file && $file['error'] === UPLOAD_ERR_OK) {
@@ -45,6 +57,9 @@ function addReply($mysqlconn, $taskId, $userId, $message, $subject = '', $parent
         return ['status' => 'skip', 'message' => 'Empty message and no file'];
     }
 
+    // Store original message for mention processing
+    $originalMessage = $message;
+    
     $subject = mysqli_real_escape_string($mysqlconn, $subject);
     $message = mysqli_real_escape_string($mysqlconn, $message);
     $datetimecreated = date('Y-m-d H:i:s');
@@ -61,10 +76,48 @@ function addReply($mysqlconn, $taskId, $userId, $message, $subject = '', $parent
     $stmt->bind_param("iisssss", $taskId, $userId, $datetimecreated, $subject, $message, $parentId, $filePath);
     
     if ($stmt->execute()) {
+        // Trigger asynchronous email notifications
+        triggerAsyncNotification('reply', $taskId, $originalMessage, $subject, $userId, $parentId);
+        
         return ['status' => 'success', 'message' => 'Reply added successfully'];
     } else {
         return ['status' => 'error', 'message' => 'Failed to add reply'];
     }
+}
+
+// Function to trigger asynchronous notifications
+function triggerAsyncNotification($type, $taskId, $message, $subject, $userId, $parentId = null) {
+    // Prepare the data for the async request
+    $data = [
+        'type' => $type,
+        'taskId' => $taskId,
+        'message' => $message,
+        'subject' => $subject,
+        'userId' => $userId
+    ];
+    
+    if ($parentId) {
+        $data['parentId'] = $parentId;
+    }
+    
+    // Convert data to JSON
+    $jsonData = json_encode($data);
+    
+    // Set up the curl request to the background processor
+    $ch = curl_init($_SERVER['REQUEST_SCHEME'] . '://' . $_SERVER['HTTP_HOST'] . 
+                    dirname($_SERVER['PHP_SELF']) . '/process_email_queue.php');
+    curl_setopt($ch, CURLOPT_CUSTOMREQUEST, "POST");
+    curl_setopt($ch, CURLOPT_POSTFIELDS, $jsonData);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, [
+        'Content-Type: application/json',
+        'Content-Length: ' . strlen($jsonData)
+    ]);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 1); // Set a very short timeout - we don't need to wait for a response
+    
+    // Execute the request in the background
+    curl_exec($ch);
+    curl_close($ch);
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {

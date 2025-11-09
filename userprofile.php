@@ -1,3 +1,7 @@
+<?php
+session_start();
+include "check_session.php";
+?>
 <!DOCTYPE html>
 <html lang="en">
 	<head>
@@ -15,6 +19,8 @@
 		<link rel="stylesheet" href="assets/font-awesome/4.5.0/css/font-awesome.min.css" />
 
 		<!-- page specific plugin styles -->
+		<!-- Cropper.js CSS -->
+		<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.12/cropper.min.css">
 
 		<!-- text fonts -->
 		<link rel="stylesheet" href="assets/css/fonts.googleapis.com.css" />
@@ -130,26 +136,58 @@
 			.input-group + .security-feedback {
 				margin-top: 10px;
 			}
+
+			.cropper-container {
+				margin: 10px 0;
+				max-width: 100%;
+			}
+			
+			.image-preview-wrapper {
+				position: relative;
+				overflow: hidden;
+				width: 300px;
+				height: 300px;
+				border: 1px solid #ddd;
+				border-radius: 5px;
+			}
+			
+			.cropper-view-box,
+			.cropper-face {
+				border-radius: 50%;
+			}
+			
+			.preview-container {
+				display: flex;
+				flex-direction: column;
+				align-items: center;
+				margin-top: 15px;
+			}
+			
+			.preview {
+				overflow: hidden;
+				width: 150px;
+				height: 150px;
+				border: 1px solid #ddd;
+				border-radius: 50%;
+			}
+			
+			.preview img {
+				max-width: 100%;
+			}
+			
+			.cropper-controls {
+				margin-top: 10px;
+				display: flex;
+				gap: 5px;
+				flex-wrap: wrap;
+			}
 		</style>
-		<script>
-		function handleInfoboxClick(type, status) {
-			// For development - just log the click
-			console.log('Clicked:', type, 'with status:', status);
-			// Prevent default navigation
-			return false;
-		}
-		</script>
 	</head>
 
 	<body class="no-skin">
 		<?php include "blocks/header.php"; ?>
 		<?php $conn = connectionDB(); ?>
 		<?php
-		// Check if a session is not already started
-		if (session_status() === PHP_SESSION_NONE) {
-			session_start(); // Start the session to access session variables
-		}
-
 		// Use a default value of 0 if 'userid' is not set in the session
 		$user_id = $_SESSION['userid'] ?? 0;
 
@@ -178,7 +216,7 @@
 						<ul class="breadcrumb">
 							<li>
 								<i class="ace-icon fa fa-home home-icon"></i>
-								<a href="../index.php">Home</a>
+								<a href="index.php">Home</a>
 							</li>
 							<li class="active">User Profile</li>
 						</ul><!-- /.breadcrumb -->
@@ -235,7 +273,7 @@
 																<div class="page-header">
 																	<div class="user-info-row" style="display: flex; align-items: center; gap: 8px;">
 																		<div class="user-info-container" style="display: flex; align-items: center; gap: 8px; padding: 10px; border: 1px solid #ccc; border-radius: 5px;">
-																			<img src="<?php echo htmlspecialchars($user['photo'] ?? 'assets/images/avatars/user.png'); ?>" alt="User Photo" style="width: 50px; height: 50px; border-radius: 50%;">
+																			<img id="profile-image" src="<?php echo !empty($_SESSION['userphoto']) ? htmlspecialchars($_SESSION['userphoto']) : 'assets/images/avatars/user.png'; ?>" alt="User Photo" style="width: 50px; height: 50px; border-radius: 50%; object-fit: cover;">
 																		</div>
 																		<h4 class="widget-title lighter">
 																			<i class="ace-icon fa fa-star orange"></i>
@@ -244,6 +282,58 @@
 																	</div>
 																</div>
 
+																<!-- Add Profile Picture Upload Form -->
+																<div class="profile-picture-upload" style="margin-bottom: 20px;">
+																	<form id="profile-picture-form" enctype="multipart/form-data">
+																		<div class="form-group">
+																			<label for="profile_picture">Change Profile Picture</label>
+																			<input type="file" id="profile_picture" name="profile_picture" accept="image/*" class="form-control">
+																			<p class="help-block">Supported formats: JPG, PNG, GIF. Max size: 2MB</p>
+																		</div>
+																		<div class="image-preview-container" style="display: none; margin: 10px 0;">
+																			<div class="image-preview-wrapper">
+																				<img id="image-preview" src="" alt="Preview">
+																			</div>
+																			<div class="preview-container">
+																				<div class="preview"></div>
+																				<p class="help-block">Preview</p>
+																			</div>
+																			<div class="cropper-controls">
+																				<button type="button" id="rotate-left" class="btn btn-xs btn-info">
+																					<i class="ace-icon fa fa-rotate-left"></i> Rotate Left
+																				</button>
+																				<button type="button" id="rotate-right" class="btn btn-xs btn-info">
+																					<i class="ace-icon fa fa-rotate-right"></i> Rotate Right
+																				</button>
+																				<button type="button" id="zoom-in" class="btn btn-xs btn-info">
+																					<i class="ace-icon fa fa-search-plus"></i> Zoom In
+																				</button>
+																				<button type="button" id="zoom-out" class="btn btn-xs btn-info">
+																					<i class="ace-icon fa fa-search-minus"></i> Zoom Out
+																				</button>
+																				<button type="button" id="reset-crop" class="btn btn-xs btn-warning">
+																					<i class="ace-icon fa fa-refresh"></i> Reset
+																				</button>
+																			</div>
+																		</div>
+																		<button type="submit" class="btn btn-sm btn-primary">
+																			<i class="ace-icon fa fa-upload"></i> Upload
+																		</button>
+																	</form>
+																	<div class="alert alert-danger" id="upload-error" style="display: none; margin-top: 10px;">
+																		<button type="button" class="close" data-dismiss="alert">
+																			<i class="ace-icon fa fa-times"></i>
+																		</button>
+																		<span id="upload-error-message"></span>
+																	</div>
+																	<div class="alert alert-success" id="upload-success" style="display: none; margin-top: 10px;">
+																		<button type="button" class="close" data-dismiss="alert">
+																			<i class="ace-icon fa fa-times"></i>
+																		</button>
+																		Profile picture successfully updated!
+																	</div>
+																</div>
+																
 																<div class="profile-user-info profile-user-info-striped">
 																	<div class="profile-info-row">
 																		<div class="profile-info-name"> User ID </div>
@@ -957,6 +1047,8 @@
 		<!-- Add these scripts before ace.min.js -->
 		<script src="assets/js/jquery.easypiechart.min.js"></script>
 		<script src="assets/js/jquery.sparkline.index.min.js"></script>
+		<!-- Cropper.js -->
+		<script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.12/cropper.min.js"></script>
 
 		<script>
 		$(document).ready(function() {
@@ -1151,7 +1243,236 @@
 					}
 				}
 			});
+
+			// Global variable for the cropper instance
+			var cropper;
+
+			// Preview image before upload with cropping
+			$('#profile_picture').on('change', function() {
+				var file = this.files[0];
+				if (file) {
+					var reader = new FileReader();
+					reader.onload = function(e) {
+						// Show the image preview container
+						$('.image-preview-container').show();
+						
+						// Set the image source
+						$('#image-preview').attr('src', e.target.result);
+						
+						// Destroy existing cropper if it exists
+						if (cropper) {
+							cropper.destroy();
+						}
+						
+						// Initialize cropper with a circular crop box
+						cropper = new Cropper(document.getElementById('image-preview'), {
+							aspectRatio: 1,
+							viewMode: 1,
+							guides: true,
+							autoCropArea: 0.8,
+							responsive: true,
+							preview: '.preview',
+							ready: function() {
+								// Cropper is ready
+							}
+						});
+					}
+					reader.readAsDataURL(file);
+				} else {
+					// Hide the image preview container if no file is selected
+					$('.image-preview-container').hide();
+				}
+			});
+
+			// Rotate left
+			$('#rotate-left').on('click', function() {
+				if (cropper) {
+					cropper.rotate(-90);
+				}
+			});
+
+			// Rotate right
+			$('#rotate-right').on('click', function() {
+				if (cropper) {
+					cropper.rotate(90);
+				}
+			});
+
+			// Zoom in
+			$('#zoom-in').on('click', function() {
+				if (cropper) {
+					cropper.zoom(0.1);
+				}
+			});
+
+			// Zoom out
+			$('#zoom-out').on('click', function() {
+				if (cropper) {
+					cropper.zoom(-0.1);
+				}
+			});
+
+			// Reset cropper
+			$('#reset-crop').on('click', function() {
+				if (cropper) {
+					cropper.reset();
+				}
+			});
+
+			// Handle profile picture upload with cropping
+			$('#profile-picture-form').on('submit', function(e) {
+				e.preventDefault();
+				
+				// Hide any existing alerts
+				$('#upload-error, #upload-success').hide();
+				
+				// Get the file input
+				var fileInput = $('#profile_picture')[0];
+				
+				// Check if a file was selected
+				if (fileInput.files.length === 0) {
+					$('#upload-error-message').text('Please select an image file');
+					$('#upload-error').show();
+					return false;
+				}
+				
+				// Check if cropper is initialized
+				if (!cropper) {
+					$('#upload-error-message').text('Please wait for the image to load');
+					$('#upload-error').show();
+					return false;
+				}
+				
+				// Get the cropped canvas
+				var canvas = cropper.getCroppedCanvas({
+					width: 300,
+					height: 300,
+					fillColor: '#fff',
+					imageSmoothingEnabled: true,
+					imageSmoothingQuality: 'high',
+				});
+				
+				if (!canvas) {
+					$('#upload-error-message').text('Failed to crop the image');
+					$('#upload-error').show();
+					return false;
+				}
+				
+				// Convert canvas to blob
+				canvas.toBlob(function(blob) {
+					// Create FormData object
+					var formData = new FormData();
+					formData.append('profile_picture', blob, 'cropped-image.png');
+					
+					// Show loading indicator
+					var btn = $('#profile-picture-form').find('button[type="submit"]');
+					var originalText = btn.html();
+					btn.html('<i class="ace-icon fa fa-spinner fa-spin"></i> Uploading...');
+					btn.prop('disabled', true);
+					
+					// Submit via AJAX
+					$.ajax({
+						url: 'update_profile_picture.php',
+						type: 'POST',
+						data: formData,
+						processData: false,
+						contentType: false,
+						success: function(response) {
+							try {
+								var result = JSON.parse(response);
+								if (result.status === 'success') {
+									// Show success message
+									$('#upload-success').show();
+									
+									// Update the profile image
+									$('#profile-image').attr('src', result.photo_url + '?' + new Date().getTime());
+									
+									// Reset the form and hide the preview
+									$('#profile-picture-form')[0].reset();
+									$('.image-preview-container').hide();
+									
+									// Destroy cropper
+									if (cropper) {
+										cropper.destroy();
+										cropper = null;
+									}
+								} else {
+									// Show error message
+									$('#upload-error-message').text(result.message);
+									$('#upload-error').show();
+								}
+							} catch (e) {
+								// Show generic error
+								$('#upload-error-message').text('An error occurred. Please try again.');
+								$('#upload-error').show();
+							}
+						},
+						error: function() {
+							// Show error message
+							$('#upload-error-message').text('An error occurred. Please try again.');
+							$('#upload-error').show();
+						},
+						complete: function() {
+							// Restore button state
+							btn.html(originalText);
+							btn.prop('disabled', false);
+						}
+					});
+				}, 'image/png');
+				
+				return false;
+			});
 		});
+		</script>
+
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+		<script>
+		function handleInfoboxClick(type, status) {
+			// Get the count value from the clicked infobox
+			let count = parseInt(event.currentTarget.querySelector('.percent').textContent);
+			
+			// If count is 0, show sweet alert and prevent navigation
+			if (count === 0) {
+				Swal.fire({
+					icon: 'info',
+					title: 'No Items',
+					text: 'There are no items to display in this category.',
+				});
+				return false;
+			}
+
+			// Define the redirect URLs based on type and status
+			const redirectUrls = {
+				tickets: {
+					'1': 'http://localhost/new-it-ticket/helpdesk/helpdesk.php#ticketlist',
+					'3': 'http://localhost/new-it-ticket/helpdesk/helpdesk.php#ticketprogress',
+					'4': 'http://localhost/new-it-ticket/helpdesk/helpdesk.php#ticketpending',
+					'6': 'http://localhost/new-it-ticket/helpdesk/helpdesk.php#ticketdone',
+					'2': 'http://localhost/new-it-ticket/helpdesk/helpdesk.php#ticketreject',
+					'5': 'http://localhost/new-it-ticket/helpdesk/helpdesk.php#ticketcancelled',
+					'all': 'http://localhost/new-it-ticket/helpdesk/helpdesk.php#ticketlist'
+				},
+				assignments: {
+					'1': 'http://localhost/new-it-ticket/projectmanagement/projectmanagement.php#taskfrompm',
+					'3': 'http://localhost/new-it-ticket/projectmanagement/projectmanagement.php#taskfrompm',
+					'4': 'http://localhost/new-it-ticket/projectmanagement/projectmanagement.php#taskfrompm',
+					'6': 'http://localhost/new-it-ticket/projectmanagement/projectmanagement.php#taskfrompmdone',
+					'2': 'http://localhost/new-it-ticket/projectmanagement/projectmanagement.php#taskfrompmreject',
+					'5': 'http://localhost/new-it-ticket/projectmanagement/projectmanagement.php#taskfrompm',
+					'all': 'http://localhost/new-it-ticket/projectmanagement/projectmanagement.php#taskfrompm'
+				}
+			};
+
+			// Get the redirect URL
+			const redirectUrl = redirectUrls[type][status];
+			
+			// Redirect to the appropriate URL
+			if (redirectUrl) {
+				window.location.href = redirectUrl;
+			}
+			
+			return false;
+		}
 		</script>
 	</body>
 </html>

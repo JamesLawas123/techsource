@@ -6,15 +6,15 @@ date_default_timezone_set('Asia/Manila');
 $nowdateunix = date("Y-m-d h:i:s",time());	
 $conn = connectionDB();
 $rest="";	
-		if($mycompanyid!='0')
-		 {
-			if($rest==""){$rest.="AND sys_projecttb.clientid = '$mycompanyid'";}
-			else
-			{$rest.=" AND sys_projecttb.clientid = '$mycompanyid'";}
-		}
-		else{
+		//if($mycompanyid!='0')
+		 //{
+		//	if($rest==""){$rest.="AND sys_projecttb.clientid = '$mycompanyid'";}
+		//	else
+		//	{$rest.=" AND sys_projecttb.clientid = '$mycompanyid'";}
+		//}
+		//else{
 			$rest.="";
-		}
+		//}
 
 		$rest2="";	
 

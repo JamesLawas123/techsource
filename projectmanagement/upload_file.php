@@ -1,25 +1,47 @@
 <?php
-require_once('../conn/db.php');
+// Database connection
+require_once('../conn/db.php'); // Update this path to match your database connection file
+$conn = connectionDB(); // Add this if your connection file returns a connection
+
 session_start();
 
 // Set header for JSON response
 header('Content-Type: application/json');
 
-// Enable error reporting but prevent output
+// Enable error reporting but capture errors
 error_reporting(E_ALL);
 ini_set('display_errors', 0);
 
-function uploadFiles($mysqlconn, $taskId, $userId, $files) {
-    // Skip validation for included usage
-    if (!isset($files['name']) || empty($files['name'][0])) {
-        return [
-            'status' => 'success',
-            'message' => 'No files to upload',
-            'files' => []
-        ];
-    }
+// Set up error handler to catch all errors
+set_error_handler(function($errno, $errstr, $errfile, $errline) {
+    throw new ErrorException($errstr, 0, $errno, $errfile, $errline);
+});
 
+/**
+ * Function to handle file uploads for tasks
+ * 
+ * @param object $conn Database connection
+ * @param int $taskId Task ID
+ * @param int $userId User ID
+ * @param array $files Files array from $_FILES
+ * @return array Result with status and file information
+ */
+function uploadFiles($conn, $taskId, $userId, $files) {
     try {
+        if (!$conn) {
+            throw new Exception('Database connection failed');
+        }
+
+        // Validate parameters
+        if (empty($taskId) || empty($userId)) {
+            throw new Exception('Missing required parameters: taskId or userId');
+        }
+
+        // Validate file upload
+        if (!isset($files) || !is_array($files)) {
+            throw new Exception('No files uploaded or invalid file data');
+        }
+
         $uploadDir = __DIR__ . '/uploadspm/';
         if (!is_dir($uploadDir)) {
             if (!mkdir($uploadDir, 0755, true)) {
@@ -38,40 +60,36 @@ function uploadFiles($mysqlconn, $taskId, $userId, $files) {
 
             // Determine file type directory
             $fileType = mime_content_type($files['tmp_name'][$key]);
-            if (strpos($fileType, 'image/') === 0) {
-                $typeDir = 'images/';
-            } else if (strpos($fileType, 'application/') === 0) {
-                $typeDir = 'docfiles/';
-            } else {
-                $typeDir = 'others/';
-            }
+            $typeDir = strpos($fileType, 'image/') === 0 ? 'images/' :
+                      (strpos($fileType, 'application/') === 0 ? 'docfiles/' : 'others/');
 
-            // Create type-specific directory if it doesn't exist
-            if (!is_dir($uploadDir . $typeDir)) {
-                if (!mkdir($uploadDir . $typeDir, 0755, true)) {
-                    throw new Exception('Failed to create type-specific directory');
+            // Create type-specific directory
+            $typePath = $uploadDir . $typeDir;
+            if (!is_dir($typePath)) {
+                if (!mkdir($typePath, 0755, true)) {
+                    throw new Exception('Failed to create type directory: ' . $typeDir);
                 }
             }
 
-            // Use original filename
+            // Generate safe filename
             $safeFileName = basename($fileName);
-            $filePath = $uploadDir . $typeDir . $safeFileName;
-            
-            // If file exists, append number to filename
-            $counter = 1;
             $fileInfo = pathinfo($safeFileName);
             $originalName = $fileInfo['filename'];
             $extension = isset($fileInfo['extension']) ? '.' . $fileInfo['extension'] : '';
             
-            while (file_exists($filePath)) {
+            // Handle duplicate filenames
+            $counter = 1;
+            while (file_exists($typePath . $safeFileName)) {
                 $safeFileName = $originalName . '_' . $counter . $extension;
-                $filePath = $uploadDir . $typeDir . $safeFileName;
                 $counter++;
             }
 
             // Move uploaded file
-            if (!move_uploaded_file($files['tmp_name'][$key], $filePath)) {
-                throw new Exception('File move operation failed for ' . $fileName);
+            if (!move_uploaded_file(
+                $files['tmp_name'][$key], 
+                $typePath . $safeFileName
+            )) {
+                throw new Exception('Failed to move uploaded file: ' . $fileName);
             }
 
             // Store relative path
@@ -83,18 +101,27 @@ function uploadFiles($mysqlconn, $taskId, $userId, $files) {
             ];
         }
 
+        // Insert into database if files were uploaded
         if (!empty($filePaths)) {
             $filePathString = implode(',', $filePaths);
             
-            $sql = "INSERT INTO pm_threadtb 
-                    (taskid, createdbyid, datetimecreated, type, file_data) 
+            $sql = "INSERT INTO pm_threadtb (taskid, createdbyid, datetimecreated, type, file_data) 
                     VALUES (?, ?, NOW(), 'file', ?)";
             
-            $stmt = $mysqlconn->prepare($sql);
+            $stmt = $conn->prepare($sql);
+            if (!$stmt) {
+                throw new Exception('Database prepare failed: ' . $conn->error);
+            }
+            
             $stmt->bind_param("iis", $taskId, $userId, $filePathString);
-            $stmt->execute();
+            if (!$stmt->execute()) {
+                throw new Exception('Database insert failed: ' . $stmt->error);
+            }
+            
+            $stmt->close();
         }
 
+        // Return success result
         return [
             'status' => 'success',
             'message' => 'Files uploaded successfully',
@@ -102,24 +129,25 @@ function uploadFiles($mysqlconn, $taskId, $userId, $files) {
         ];
 
     } catch (Exception $e) {
+        // Log error for debugging
         error_log("File upload error: " . $e->getMessage());
+        
+        // Return error result
         return [
             'status' => 'error',
-            'message' => $e->getMessage(),
-            'files' => []
+            'message' => $e->getMessage()
         ];
     }
 }
 
-// Only process direct API calls
-if ($_SERVER['SCRIPT_NAME'] === __FILE__) {
-    header('Content-Type: application/json');
+// Handle direct script access for backward compatibility
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['taskId']) && isset($_POST['userId'])) {
     try {
-        if (!isset($_POST['taskId']) || !isset($_POST['userId'])) {
-            throw new Exception('Missing required parameters');
-        }
-
-        $result = uploadFiles($conn, $_POST['taskId'], $_POST['userId'], $_FILES['attachFile']);
+        $taskId = intval($_POST['taskId']);
+        $userId = intval($_POST['userId']);
+        
+        $result = uploadFiles($conn, $taskId, $userId, $_FILES['attachFile']);
+        
         echo json_encode($result);
     } catch (Exception $e) {
         http_response_code(500);
@@ -129,4 +157,7 @@ if ($_SERVER['SCRIPT_NAME'] === __FILE__) {
         ]);
     }
 }
+
+// Restore default error handler
+restore_error_handler();
 ?>

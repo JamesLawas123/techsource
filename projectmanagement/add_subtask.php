@@ -188,8 +188,27 @@ $conn = connectionDB();
     
     $('.date-picker').datepicker({
         autoclose: true,
-        todayHighlight: true
-    })
+        todayHighlight: true,
+        format: 'yyyy-mm-dd',
+        dateFormat: 'yy-mm-dd',
+        language: 'en',
+        orientation: 'auto'
+    }).on('changeDate', function(e) {
+        $(this).val(formatDate(e.date));
+    });
+
+    // Helper function to format date as YYYY-MM-DD
+    function formatDate(date) {
+        var d = new Date(date),
+            month = '' + (d.getMonth() + 1),
+            day = '' + d.getDate(),
+            year = d.getFullYear();
+
+        if (month.length < 2) month = '0' + month;
+        if (day.length < 2) day = '0' + day;
+
+        return [year, month, day].join('-');
+    }
     
     if(!ace.vars['touch']) {
         $('.chosen-select').chosen({
@@ -248,7 +267,7 @@ $conn = connectionDB();
                 dataType: 'json',
                 beforeSend: function() {
                     $("#flash5").show();
-                    $("#flash5").html('<img src="../ajax-loader.gif" align="absmiddle">&nbsp;Saving...Please Wait.');
+                    $("#flash5").html('<img src="../assets/images/ajax-loader.gif" align="absmiddle">&nbsp;Saving...Please Wait.');
                 },
                 success: function(result) {
                     if(result.success) {

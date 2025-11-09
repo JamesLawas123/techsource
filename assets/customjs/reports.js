@@ -174,6 +174,7 @@ $('#searchBtnTask').click(function() {
 					var actualdateto = $("#actualdateto").val();	
 					var taskStatus = $("#taskStatus").val();	
 					var taskType = $("#taskType").val();	
+					var taskAssignee = $("#taskAssignee").val();	
 																																																			
 									
 					dataString = 'subjectName='+ subjectName+
@@ -187,7 +188,8 @@ $('#searchBtnTask').click(function() {
 								'&actualdatefrom='+ actualdatefrom+
 								'&actualdateto='+ actualdateto+
 								'&taskStatus='+ taskStatus+
-								'&taskType='+ taskType;
+								'&taskType='+ taskType+
+								'&taskAssignee='+ taskAssignee;
 							
 					// alert(dataString);
 					

@@ -102,20 +102,42 @@ $(document).ready(function() {
     });
 	$('#submitTicketBtn').click(function(e) {
 		e.preventDefault();
+		e.stopPropagation();
 		
 		// Prevent multiple clicks
 		var $btn = $(this);
 		if ($btn.prop('disabled')) {
-			return;
+			return false;
+		}
+
+		// Disable button immediately to prevent multiple clicks
+		$btn.prop('disabled', true);
+
+		// Custom validation for CKEditor description field
+		var ckContent = CKEDITOR.instances.description.getData();
+		var textContent = ckContent.replace(/<[^>]*>/g, '').trim();
+		var hasDescriptionError = false;
+		
+		// Clear any existing description error
+		$('#description-error').remove();
+		
+		if (textContent.length === 0) {
+			hasDescriptionError = true;
+			// Add error message below the CKEditor
+			$('#description').after('<div id="description-error" class="help-block" style="color: #a94442; margin-top: 5px;"><i class="fa fa-times-circle"></i> Description is required.</div>');
+			// Add error styling to the CKEditor container
+			$('#description').closest('.form-group').addClass('has-error');
+		} else {
+			// Remove error styling if content is valid
+			$('#description').closest('.form-group').removeClass('has-error');
 		}
 
 		$('#ticketInfo').bootstrapValidator('validate');
 		var bootstrapValidator = $('#ticketInfo').data('bootstrapValidator');
 
-		if (bootstrapValidator.isValid()) {
-			// Disable the button immediately
-			$btn.prop('disabled', true);
-
+		// Check if form is valid AND description is not empty
+		if (bootstrapValidator.isValid() && !hasDescriptionError) {
+			// Form is valid, proceed with submission
 			// Create FormData object
 			var formData = new FormData();
 
@@ -192,6 +214,11 @@ $(document).ready(function() {
 					$btn.prop('disabled', false);
 				}
 			});
+		} else {
+			// If there are validation errors, re-enable the button after a short delay
+			setTimeout(function() {
+				$btn.prop('disabled', false);
+			}, 100);
 		}
 
 		function handleResponse(result) {
@@ -206,6 +233,8 @@ $(document).ready(function() {
 				$btn.prop('disabled', false);
 			}
 		}
+		
+		return false; // Prevent any default form submission
 	});
 
 	function handleSuccessfulSave(message) {

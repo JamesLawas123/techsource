@@ -4,6 +4,16 @@ ini_set('display_errors', 1);
 
 require('../conn/db.php');
 require_once('../projectmanagement/upload_file.php');
+require_once '../phpmailer/src/PHPMailer.php';
+require_once '../phpmailer/src/SMTP.php';
+require_once '../phpmailer/src/Exception.php';
+require_once('../projectmanagement/email_utils.php');
+require_once('../projectmanagement/task_notification.php');
+
+use PHPMailer\PHPMailer\PHPMailer;
+use PHPMailer\PHPMailer\SMTP;
+use PHPMailer\PHPMailer\Exception;
+
 $conn = connectionDB();
 $moduleid=1;
 
@@ -116,6 +126,16 @@ try {
     $stmt = $conn->prepare($queryaud1);
     $stmt->bind_param("sss", $moduleid, $auditRemarks1, $ticketUserid);
     $stmt->execute();
+
+    // Send email notification
+    try {
+        $emailSent = sendTicketNotification($conn, $taskId, $ticketSubject, $ticketUserid);
+        if (!$emailSent) {
+            error_log("Failed to send ticket notification email");
+        }
+    } catch (Exception $e) {
+        error_log("Error sending ticket notification: " . $e->getMessage());
+    }
 
     // Before sending response, log it
     $response = [

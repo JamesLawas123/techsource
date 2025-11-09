@@ -89,6 +89,7 @@ if (! isset($_COOKIE['cookusername']) && !isset ($_COOKIE['cookuserpassword']))
 			$userfirstname = $row3['user_firstname'];
 			$userlastname = $row3['user_lastname'];
 			$userlevelid = $row3['user_levelid'];
+			$userphoto = $row3['photo'];
 
 			// If no previous session, has the user submitted the form?
 			if (isset($_GET['username']))
@@ -105,6 +106,7 @@ if (! isset($_COOKIE['cookusername']) && !isset ($_COOKIE['cookuserpassword']))
 						$_SESSION['userfirstname'] = $userfirstname;
 						$_SESSION['userlastname'] = $userlastname;
 						$_SESSION['userlevelid'] = $userlevelid;	
+						$_SESSION['userphoto'] = $userphoto;
 						
 						//create session token code
 						$tokencodex=new rndPass(15);

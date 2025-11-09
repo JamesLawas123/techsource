@@ -367,6 +367,25 @@ $(document).ready(function() {
 	.on('success.field.bv', function(e, data) {
          console.log(data.field, data.element, '-->success');
     });
+
+    // Add these event handlers for input fields
+    $('#taskInfoUpdate input, #taskInfoUpdate select').on('change keyup', function() {
+        // Revalidate the field when its value is changed
+        $('#taskInfoUpdate').bootstrapValidator('revalidateField', $(this).attr('name'));
+    });
+
+    // For date picker fields specifically
+    $('.date-picker').on('changeDate', function() {
+        // Revalidate the field when date is changed
+        $('#taskInfoUpdate').bootstrapValidator('revalidateField', $(this).attr('name'));
+    });
+
+    // For chosen select fields (if you're using them)
+    $('.chosen-select').on('change', function() {
+        // Revalidate the field when selection is changed
+        $('#taskInfoUpdate').bootstrapValidator('revalidateField', $(this).attr('name'));
+    });
+
 	$('#submitTaskUptBtn').click(function() {
 		$('#taskInfoUpdate').bootstrapValidator('validate');
 		var bootstrapValidator = $('#taskInfoUpdate').data('bootstrapValidator');
@@ -384,8 +403,11 @@ $(document).ready(function() {
 			var taskStartDateUp2 = $("#taskStartDateUp2").val();	
 			var taskEndDateUp2 = $("#taskEndDateUp2").val();		
 			var taskStatus2 = $("#taskStatus2").val();		
-			var descriptionupdate2= CKEDITOR.instances.descriptionupdate2.getData();
-			var descriptionupdate2 = encodeURIComponent(descriptionupdate2);	
+			var descriptionupdate2 = CKEDITOR.instances.descriptionupdate2.getData();
+			var descriptionupdate2 = encodeURIComponent(descriptionupdate2);
+			// Add resolution
+			var resolution = CKEDITOR.instances.resolution.getData();
+			var resolution = encodeURIComponent(resolution);
 			
 			var dataString = 'taskIdUp2='+ taskIdUp2
 							+'&taskUseridUp2='+ taskUseridUp2
@@ -398,7 +420,8 @@ $(document).ready(function() {
 							+'&taskStartDateUp2='+ taskStartDateUp2
 							+'&taskStatus2='+ taskStatus2
 							+'&taskEndDateUp2='+ taskEndDateUp2
-							+'&descriptionupdate2='+ descriptionupdate2;
+							+'&descriptionupdate2='+ descriptionupdate2
+							+'&resolution='+ resolution;
 			
 			// alert(taskAssignee2);
 			$.ajax({

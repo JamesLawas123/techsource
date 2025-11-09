@@ -372,7 +372,7 @@ switch($user['user_statusid'] ?? 1) {
 								</li>
 
 								<li>
-									<a href="profile.html">
+									<a href="../userprofile.php">
 										<i class="ace-icon fa fa-user"></i>
 										Profile
 									</a>

@@ -75,7 +75,7 @@ $conn = connectionDB();
 											<select class="form-control" id="projectManager" name="projectManager">
 											<option value="">Select Project Manager</option>
 												<?php 
-													$query66 = "SELECT id,user_firstname,user_lastname FROM sys_usertb WHERE user_statusid = '1' AND user_groupid = '3'";
+													$query66 = "SELECT id,user_firstname,user_lastname FROM sys_usertb WHERE user_statusid = '1' AND user_groupid = '1'";
 													$result66 = mysqli_query($conn, $query66);
 													while($row66 = mysqli_fetch_assoc($result66)){
 														$pmFname=mb_convert_case($row66['user_firstname'], MB_CASE_TITLE, "UTF-8");

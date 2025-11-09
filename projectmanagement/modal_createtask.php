@@ -32,7 +32,7 @@ $conn = connectionDB();
 													$query66 = "SELECT a.id,a.projectname, b.clientname												
 													FROM sys_projecttb a
 													LEFT JOIN  sys_clienttb b on a.clientid = b.id
-													WHERE statusid <> 6";
+													";
 													
 													$result66 = mysqli_query($conn, $query66);
 													while($row66 = mysqli_fetch_assoc($result66)){
@@ -40,7 +40,7 @@ $conn = connectionDB();
 														$projectid=$row66['id'];
 														$clientname=mb_convert_case($row66['clientname'], MB_CASE_TITLE, "UTF-8");
 												?>
-												<option value="<?php echo $projectid;?>"><?php echo $projectname."-".$clientname;?></option>
+												<option value="<?php echo $projectid;?>"><?php echo $projectname;?></option>
 												<?php } ?>
 											</select>
 										</span>
@@ -104,7 +104,7 @@ $conn = connectionDB();
 											<select multiple="" name = "taskAssignee" id="taskAssignee2" class="chosen-select form-control" id="form-field-select-taskAssignee" data-placeholder="Choose a State...">
 												<!--<option value="">Select Assignee</option>-->
 												<?php 
-													$query66 = "SELECT id,user_firstname,user_lastname FROM sys_usertb WHERE user_statusid = '1' ";
+													$query66 = "SELECT id,user_firstname,user_lastname FROM sys_usertb WHERE user_statusid = '1' AND user_groupid = '2' ";
 													$result66 = mysqli_query($conn, $query66);
 													while($row66 = mysqli_fetch_assoc($result66)){
 														$user_firstname=mb_convert_case($row66['user_firstname'], MB_CASE_TITLE, "UTF-8");

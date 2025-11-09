@@ -35,24 +35,20 @@
 <div class="footer">
 	<div class="footer-inner">
 		<div class="footer-content">
-			<span class="bigger-120">
-				<span class="blue bolder"></span>
-				Application &copy; 2016
+			<span class="blue bolder">&copy; The Laguna Creamery Inc.</span>
+				All rights reserved.
+				Powered by IT Department 2024
 			</span>
 
 			&nbsp; &nbsp;
 			<span class="action-buttons">
-				<a href="#">
-					<i class="ace-icon fa fa-twitter-square light-blue bigger-150"></i>
-				</a>
+				 
 
-				<a href="#">
+				<a href="https://www.facebook.com/watch/?v=1434541407929503">
 					<i class="ace-icon fa fa-facebook-square text-primary bigger-150"></i>
 				</a>
 
-				<a href="#">
-					<i class="ace-icon fa fa-rss-square orange bigger-150"></i>
-				</a>
+				 
 			</span>
 		</div>
 	</div>

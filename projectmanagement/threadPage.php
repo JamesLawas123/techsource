@@ -3,6 +3,34 @@
 include('../conn/db.php');
 include('../check_session.php');
 $user_id = $_SESSION['userid'] ?? 0; // Use 0 as fallback if not set
+
+// require_once '../midware_rest.php';
+
+
+// Fetch recent likes for the user's comments
+$likes_sql = "SELECT l.*, t.message, t.taskid, u.username, u.user_firstname, u.user_lastname, u.photo,
+              CASE WHEN l.read_at IS NULL THEN 1 ELSE 0 END as is_unread
+              FROM pm_thread_likes l
+              JOIN pm_threadtb t ON l.thread_id = t.id
+              JOIN sys_usertb u ON l.user_id = u.id
+              WHERE t.createdbyid = ?
+              ORDER BY l.created_at DESC
+              LIMIT 5";
+              
+$likes_stmt = mysqli_prepare($mysqlconn, $likes_sql);
+mysqli_stmt_bind_param($likes_stmt, "i", $user_id);
+mysqli_stmt_execute($likes_stmt);
+$likes_result = mysqli_stmt_get_result($likes_stmt);
+
+$recent_likes = [];
+$unread_count = 0;
+while ($row = mysqli_fetch_assoc($likes_result)) {
+    $recent_likes[] = $row;
+    if ($row['is_unread']) {
+        $unread_count++;
+    }
+}
+
 $sql = "SELECT * FROM sys_usertb WHERE id = $user_id";
 $result = mysqli_query($mysqlconn, $sql);
 $user = mysqli_fetch_assoc($result);
@@ -25,8 +53,81 @@ switch($user['user_statusid'] ?? 1) {
         $currentColor = 'red';
         break;
 }
-?>
 
+// Fetch messages (comments, replies, and mentions) for the user
+$messages_sql = "SELECT DISTINCT t.*, 
+                 u.username, u.photo, u.user_firstname, u.user_lastname,
+                 pt.subject as task_subject,
+                 CASE 
+                    WHEN t.parent_id IS NOT NULL THEN 'reply'
+                    WHEN t.message LIKE CONCAT('%@', ?, '%') THEN 'mention'
+                    ELSE 'comment'
+                 END as notification_type,
+                 CASE WHEN t.read_at IS NULL THEN 1 ELSE 0 END as is_unread
+                 FROM pm_threadtb t
+                 JOIN sys_usertb u ON t.createdbyid = u.id
+                 JOIN pm_projecttasktb pt ON t.taskid = pt.id
+                 WHERE (
+                    -- Comments on user's tasks
+                    pt.createdbyid = ? 
+                    -- Replies to user's comments
+                    OR t.parent_id IN (SELECT id FROM pm_threadtb WHERE createdbyid = ?)
+                    -- Mentions of the user
+                    OR t.message LIKE CONCAT('%@', ?, '%')
+                 )
+                 AND t.createdbyid != ? -- Exclude user's own comments
+                 ORDER BY t.datetimecreated DESC
+                 LIMIT 10";
+
+$messages_stmt = mysqli_prepare($mysqlconn, $messages_sql);
+$username = $user['username'] ?? '';
+mysqli_stmt_bind_param($messages_stmt, "siiss", $username, $user_id, $user_id, $username, $user_id);
+mysqli_stmt_execute($messages_stmt);
+$messages_result = mysqli_stmt_get_result($messages_stmt);
+
+$unread_messages = [];
+$read_messages = [];
+$unread_messages_count = 0;
+
+while ($row = mysqli_fetch_assoc($messages_result)) {
+    if ($row['is_unread']) {
+        $unread_messages[] = $row;
+        $unread_messages_count++;
+    } else {
+        $read_messages[] = $row;
+    }
+}
+
+// Fetch notifications (likes) for the user
+$notifications_sql = "SELECT l.*, t.message, t.taskid, u.username, u.user_firstname, u.user_lastname, u.photo,
+                     CASE WHEN l.read_at IS NULL THEN 1 ELSE 0 END as is_unread
+                     FROM pm_thread_likes l
+                     JOIN pm_threadtb t ON l.thread_id = t.id
+                     JOIN sys_usertb u ON l.user_id = u.id
+                     WHERE t.createdbyid = ?
+                     ORDER BY l.created_at DESC
+                     LIMIT 10";
+                     
+$notifications_stmt = mysqli_prepare($mysqlconn, $notifications_sql);
+mysqli_stmt_bind_param($notifications_stmt, "i", $user_id);
+mysqli_stmt_execute($notifications_stmt);
+$notifications_result = mysqli_stmt_get_result($notifications_stmt);
+
+$unread_notifications = [];
+$read_notifications = [];
+$unread_notifications_count = 0;
+
+while ($row = mysqli_fetch_assoc($notifications_result)) {
+    if ($row['is_unread']) {
+        $unread_notifications[] = $row;
+        $unread_notifications_count++;
+    } else {
+        $read_notifications[] = $row;
+    }
+}
+
+
+?>
 <?php
 // Define time_elapsed_string function first
 function time_elapsed_string($datetime) {
@@ -110,6 +211,9 @@ if (mysqli_num_rows($task_result) > 0) {
 		<script src="assets/js/html5shiv.min.js"></script>
 		<script src="assets/js/respond.min.js"></script>
 		<![endif]-->
+
+		<!-- Include notifications script -->
+		<script src="../assets/js/notification.js"></script>
 	</head>
 
         
@@ -128,10 +232,11 @@ if (mysqli_num_rows($task_result) > 0) {
 				</button>
 
 				<div class="navbar-header pull-left">
-					<a href="index.html" class="navbar-brand">
-						<small>
-							<i class="fa fa-leaf"></i>
-							Ace Admin
+					<a href="../index.php" class="navbar-brand">
+					<small>
+							<img src="../assets/images/favicon/favicon-32x32.png" alt="Logo" style="height: 28px; width: auto; margin-right: 5px; border-radius: 50%;">
+							The Laguna Creamery Inc.
+							<!--<img src="assets/images/logo/logo.png" class="msg-photo" alt="RedBel" />-->
 						</small>
 					</a>
 				</div>
@@ -218,59 +323,82 @@ if (mysqli_num_rows($task_result) > 0) {
 						<li class="purple dropdown-modal">
 							<a data-toggle="dropdown" class="dropdown-toggle" href="#">
 								<i class="ace-icon fa fa-bell icon-animated-bell"></i>
-								<span class="badge badge-important">8</span>
+								<?php if ($unread_notifications_count > 0): ?>
+								<span class="badge badge-important"><?php echo $unread_notifications_count; ?></span>
+								<?php endif; ?>
 							</a>
 
 							<ul class="dropdown-menu-right dropdown-navbar navbar-pink dropdown-menu dropdown-caret dropdown-close">
 								<li class="dropdown-header">
 									<i class="ace-icon fa fa-exclamation-triangle"></i>
-									8 Notifications
+									<?php echo $unread_notifications_count; ?> New Notifications
 								</li>
 
 								<li class="dropdown-content">
 									<ul class="dropdown-menu dropdown-navbar navbar-pink">
-										<li>
-											<a href="#">
-												<div class="clearfix">
-													<span class="pull-left">
-														<i class="btn btn-xs no-hover btn-pink fa fa-comment"></i>
-														New Comments
-													</span>
-													<span class="pull-right badge badge-info">+12</span>
-												</div>
-											</a>
-										</li>
+										<?php if (count($unread_notifications) > 0): ?>
+											<?php foreach ($unread_notifications as $notification): ?>
+												<li>
+													<a href="threadPage.php?taskId=<?php echo $notification['taskid']; ?>&highlight=<?php echo $notification['id']; ?>" 
+													   class="clearfix notification-link"
+													   data-notification-id="<?php echo $notification['id']; ?>"
+													   onclick="markNotificationRead(event, this)">
+														<img src="<?php echo !empty($notification['photo']) ? '../' . $notification['photo'] : '../assets/images/avatars/user.png'; ?>" 
+															 class="msg-photo" 
+															 alt="<?php echo htmlspecialchars($notification['username']); ?>'s Avatar" />
+														<span class="msg-body">
+															<span class="msg-title">
+																<span class="blue"><?php echo htmlspecialchars($notification['user_firstname'] . ' ' . $notification['user_lastname']); ?></span>
+																liked your comment
+															</span>
+															<span class="msg-time">
+																<i class="ace-icon fa fa-clock-o"></i>
+																<span><?php echo time_elapsed_string($notification['created_at']); ?></span>
+															</span>
+														</span>
+													</a>
+												</li>
+											<?php endforeach; ?>
+										<?php endif; ?>
 
-										<li>
-											<a href="#">
-												<i class="btn btn-xs btn-primary fa fa-user"></i>
-												Bob just signed up as an editor ...
-											</a>
-										</li>
+										<?php if (count($read_notifications) > 0): ?>
+											<li class="dropdown-header">
+												<i class="ace-icon fa fa-history"></i>
+												Earlier Notifications
+											</li>
+											<?php foreach ($read_notifications as $notification): ?>
+												<li>
+													<a href="threadPage.php?taskId=<?php echo $notification['taskid']; ?>&highlight=<?php echo $notification['id']; ?>" 
+													   class="clearfix">
+														<img src="<?php echo !empty($notification['photo']) ? '../' . $notification['photo'] : '../assets/images/avatars/user.png'; ?>" 
+															 class="msg-photo" 
+															 alt="<?php echo htmlspecialchars($notification['username']); ?>'s Avatar" />
+														<span class="msg-body">
+															<span class="msg-title">
+																<span class="blue"><?php echo htmlspecialchars($notification['user_firstname'] . ' ' . $notification['user_lastname']); ?></span>
+																liked your comment
+															</span>
+															<span class="msg-time">
+																<i class="ace-icon fa fa-clock-o"></i>
+																<span><?php echo time_elapsed_string($notification['created_at']); ?></span>
+															</span>
+														</span>
+													</a>
+												</li>
+											<?php endforeach; ?>
+										<?php endif; ?>
 
-										<li>
-											<a href="#">
-												<div class="clearfix">
-													<span class="pull-left">
-														<i class="btn btn-xs no-hover btn-success fa fa-shopping-cart"></i>
-														New Orders
+										<?php if (count($unread_notifications) === 0 && count($read_notifications) === 0): ?>
+											<li>
+												<a href="#" class="clearfix">
+													<span class="msg-body">
+														<span class="msg-title">
+															No notifications
+														</span>
 													</span>
-													<span class="pull-right badge badge-success">+8</span>
-												</div>
-											</a>
-										</li>
-
-										<li>
-											<a href="#">
-												<div class="clearfix">
-													<span class="pull-left">
-														<i class="btn btn-xs no-hover btn-info fa fa-twitter"></i>
-														Followers
-													</span>
-													<span class="pull-right badge badge-info">+11</span>
-												</div>
-											</a>
-										</li>
+												</a>
+											</li>
+										<?php endif; ?>
 									</ul>
 								</li>
 
@@ -286,116 +414,157 @@ if (mysqli_num_rows($task_result) > 0) {
 						<li class="green dropdown-modal">
 							<a data-toggle="dropdown" class="dropdown-toggle" href="#">
 								<i class="ace-icon fa fa-envelope icon-animated-vertical"></i>
-								<span class="badge badge-success">5</span>
+								<?php if ($unread_messages_count > 0): ?>
+								<span class="badge badge-success"><?php echo $unread_messages_count; ?></span>
+								<?php endif; ?>
 							</a>
 
 							<ul class="dropdown-menu-right dropdown-navbar dropdown-menu dropdown-caret dropdown-close">
 								<li class="dropdown-header">
 									<i class="ace-icon fa fa-envelope-o"></i>
-									5 Messages
+									<?php echo $unread_messages_count; ?> New Messages
 								</li>
 
 								<li class="dropdown-content">
-									<ul class="dropdown-menu dropdown-navbar">
-										<li>
-											<a href="#" class="clearfix">
-												<img src="../assets/images/avatars/avatar.png" class="msg-photo" alt="Alex's Avatar" />
-												<span class="msg-body">
-													<span class="msg-title">
-														<span class="blue">Alex:</span>
-														Ciao sociis natoque penatibus et auctor ...
-													</span>
-
-													<span class="msg-time">
-														<i class="ace-icon fa fa-clock-o"></i>
-														<span>a moment ago</span>
-													</span>
-												</span>
-											</a>
-										</li>
-
-										<li>
-											<a href="#" class="clearfix">
-												<img src="../assets/images/avatars/avatar3.png" class="msg-photo" alt="Susan's Avatar" />
-												<span class="msg-body">
-													<span class="msg-title">
-														<span class="blue">Susan:</span>
-														Vestibulum id ligula porta felis euismod ...
-													</span>
-
-													<span class="msg-time">
-														<i class="ace-icon fa fa-clock-o"></i>
-														<span>20 minutes ago</span>
-													</span>
-												</span>
-											</a>
-										</li>
-
-										<li>
-											<a href="#" class="clearfix">
-												<img src="../assets/images/avatars/avatar4.png" class="msg-photo" alt="Bob's Avatar" />
-												<span class="msg-body">
-													<span class="msg-title">
-														<span class="blue">Bob:</span>
-														Nullam quis risus eget urna mollis ornare ...
-													</span>
-
-													<span class="msg-time">
-														<i class="ace-icon fa fa-clock-o"></i>
-														<span>3:15 pm</span>
-													</span>
-												</span>
-											</a>
-										</li>
-
-										<li>
-											<a href="#" class="clearfix">
-												<img src="../assets/images/avatars/avatar2.png" class="msg-photo" alt="Kate's Avatar" />
-												<span class="msg-body">
-													<span class="msg-title">
-														<span class="blue">Kate:</span>
-														Ciao sociis natoque eget urna mollis ornare ...
-													</span>
-
-													<span class="msg-time">
-														<i class="ace-icon fa fa-clock-o"></i>
-														<span>1:33 pm</span>
-													</span>
-												</span>
-											</a>
-										</li>
-
-										<li>
-											<a href="#" class="clearfix">
-												<img src="../assets/images/avatars/avatar5.png" class="msg-photo" alt="Fred's Avatar" />
-												<span class="msg-body">
-													<span class="msg-title">
-														<span class="blue">Fred:</span>
-														Vestibulum id penatibus et auctor  ...
-													</span>
-
-													<span class="msg-time">
-														<i class="ace-icon fa fa-clock-o"></i>
-														<span>10:09 am</span>
-													</span>
-												</span>
-											</a>
-										</li>
-									</ul>
-								</li>
-
-								<li class="dropdown-footer">
-									<a href="inbox.html">
-										See all messages
-										<i class="ace-icon fa fa-arrow-right"></i>
-									</a>
-								</li>
-							</ul>
-						</li>
-
+                                <ul class="dropdown-menu dropdown-navbar">
+                                    <?php if ($unread_messages_count > 0): ?>
+                                        <?php foreach ($unread_messages as $message): ?>
+                                        <li>
+                                            <a href="threadPage.php?taskId=<?php echo $message['taskid']; ?>&highlight=<?php echo $message['id']; ?>" 
+                                               class="clearfix message-link"
+                                               data-message-id="<?php echo $message['id']; ?>"
+                                               onclick="markMessageRead(event, this)">
+                                                <img src="<?php echo !empty($message['photo']) ? '../' . $message['photo'] : '../assets/images/avatars/user.png'; ?>" 
+                                                     class="msg-photo" 
+                                                     alt="<?php echo htmlspecialchars($message['username']); ?>'s Avatar" />
+                                                <span class="msg-body">
+                                                    <span class="msg-title">
+                                                        <span class="blue"><?php echo htmlspecialchars($message['user_firstname'] . ' ' . $message['user_lastname']); ?>:</span>
+                                                        <?php
+                                                        switch ($message['notification_type']) {
+                                                            case 'reply':
+                                                                echo 'replied to your comment on "' . htmlspecialchars(substr($message['task_subject'], 0, 30)) . '..."';
+                                                                break;
+                                                            case 'mention':
+                                                                echo 'mentioned you in "' . htmlspecialchars(substr($message['task_subject'], 0, 30)) . '..."';
+                                                                break;
+                                                            default:
+                                                                echo 'commented on your task "' . htmlspecialchars(substr($message['task_subject'], 0, 30)) . '..."';
+                                                        }
+                                                        ?>
+                                                    </span>
+                                                    <span class="msg-time">
+                                                        <i class="ace-icon fa fa-clock-o"></i>
+                                                        <span><?php echo time_elapsed_string($message['datetimecreated']); ?></span>
+                                                    </span>
+                                                </span>
+                                            </a>
+                                        </li>
+                                        <?php endforeach; ?>
+                                        
+                                        <?php if (count($read_messages) > 0): ?>
+                                        <li class="divider"></li>
+                                        <li class="dropdown-header">
+                                            <i class="ace-icon fa fa-history"></i>
+                                            Read Messages
+                                        </li>
+                                        <?php foreach ($read_messages as $message): ?>
+                                        <li>
+                                            <a href="threadPage.php?taskId=<?php echo $message['taskid']; ?>&highlight=<?php echo $message['id']; ?>" 
+                                               class="clearfix">
+                                                <img src="<?php echo !empty($message['photo']) ? '../' . $message['photo'] : '../assets/images/avatars/user.png'; ?>" 
+                                                     class="msg-photo" 
+                                                     alt="<?php echo htmlspecialchars($message['username']); ?>'s Avatar" />
+                                                <span class="msg-body">
+                                                    <span class="msg-title">
+                                                        <span class="blue"><?php echo htmlspecialchars($message['user_firstname'] . ' ' . $message['user_lastname']); ?>:</span>
+                                                        <?php
+                                                        switch ($message['notification_type']) {
+                                                            case 'reply':
+                                                                echo 'replied to your comment on "' . htmlspecialchars(substr($message['task_subject'], 0, 30)) . '..."';
+                                                                break;
+                                                            case 'mention':
+                                                                echo 'mentioned you in "' . htmlspecialchars(substr($message['task_subject'], 0, 30)) . '..."';
+                                                                break;
+                                                            default:
+                                                                echo 'commented on your task "' . htmlspecialchars(substr($message['task_subject'], 0, 30)) . '..."';
+                                                        }
+                                                        ?>
+                                                    </span>
+                                                    <span class="msg-time">
+                                                        <i class="ace-icon fa fa-clock-o"></i>
+                                                        <span><?php echo time_elapsed_string($message['datetimecreated']); ?></span>
+                                                    </span>
+                                                </span>
+                                            </a>
+                                        </li>
+                                        <?php endforeach; ?>
+                                        <?php endif; ?>
+                                    <?php else: ?>
+                                        <li>
+                                            <a href="#" class="clearfix">
+                                                <span class="msg-body">
+                                                    <span class="msg-title">No new messages</span>
+                                                </span>
+                                            </a>
+                                        </li>
+                                        
+                                        <?php if (count($read_messages) > 0): ?>
+                                        <li class="divider"></li>
+                                        <li class="dropdown-header">
+                                            <i class="ace-icon fa fa-history"></i>
+                                            Read Messages
+                                        </li>
+                                        <?php foreach ($read_messages as $message): ?>
+                                        <li>
+                                            <a href="threadPage.php?taskId=<?php echo $message['taskid']; ?>&highlight=<?php echo $message['id']; ?>" 
+                                               class="clearfix">
+                                                <img src="<?php echo !empty($message['photo']) ? '../' . $message['photo'] : '../assets/images/avatars/user.png'; ?>" 
+                                                     class="msg-photo" 
+                                                     alt="<?php echo htmlspecialchars($message['username']); ?>'s Avatar" />
+                                                <span class="msg-body">
+                                                    <span class="msg-title">
+                                                        <span class="blue"><?php echo htmlspecialchars($message['user_firstname'] . ' ' . $message['user_lastname']); ?>:</span>
+                                                        <?php
+                                                        switch ($message['notification_type']) {
+                                                            case 'reply':
+                                                                echo 'replied to your comment on "' . htmlspecialchars(substr($message['task_subject'], 0, 30)) . '..."';
+                                                                break;
+                                                            case 'mention':
+                                                                echo 'mentioned you in "' . htmlspecialchars(substr($message['task_subject'], 0, 30)) . '..."';
+                                                                break;
+                                                            default:
+                                                                echo 'commented on your task "' . htmlspecialchars(substr($message['task_subject'], 0, 30)) . '..."';
+                                                        }
+                                                        ?>
+                                                    </span>
+                                                    <span class="msg-time">
+                                                        <i class="ace-icon fa fa-clock-o"></i>
+                                                        <span><?php echo time_elapsed_string($message['datetimecreated']); ?></span>
+                                                    </span>
+                                                </span>
+                                            </a>
+                                        </li>
+                                        <?php endforeach; ?>
+                                        <?php endif; ?>
+                                    <?php endif; ?>
+                                </ul>
+                            </li>
+							<li class="dropdown-footer">
+                                <a href="#">
+                                    See all messages
+                                    <i class="ace-icon fa fa-arrow-right"></i>
+                                </a>
+                            </li>
+                        </ul>
+                    </li>
 						<li class="light-blue dropdown-modal">
 							<a data-toggle="dropdown" href="#" class="dropdown-toggle">
-								<img class="nav-user-photo" src="../assets/images/avatars/user.jpg" alt="Jason's Photo" />
+								<img class="nav-user-photo" src="<?php 
+									echo !empty($_SESSION['userphoto']) ? 
+										htmlspecialchars(str_replace('assets/', '../assets/', $_SESSION['userphoto'])) : 
+										'../assets/images/avatars/user.png'; 
+								?>" alt="<?php echo htmlspecialchars($userfirstname); ?>'s Photo" />
 								<span class="user-info">
                                     <small>Welcome,</small>
                                     <?php echo htmlspecialchars($user['user_firstname'] ?? 'User'); ?>
@@ -413,7 +582,7 @@ if (mysqli_num_rows($task_result) > 0) {
 								</li>
 
 								<li>
-									<a href="profile.html">
+									<a href="../userprofile.php">
 										<i class="ace-icon fa fa-user"></i>
 										Profile
 									</a>
@@ -436,21 +605,9 @@ if (mysqli_num_rows($task_result) > 0) {
 
 		<div class="main-container ace-save-state" id="main-container">
 			<?php include "blocks/navigation.php";?>
-			<script type="text/javascript">
-				try{ace.settings.loadState('main-container')}catch(e){}
-			</script>
-
-			<div id="sidebar" class="sidebar                  responsive                    ace-save-state">
-				<script type="text/javascript">
-					try{ace.settings.loadState('sidebar')}catch(e){}
-				</script>
+			
 
 			
-				
-
-			
-				
-			</div>
 
 			<div class="main-content">
 				<div class="main-content-inner">
@@ -629,6 +786,7 @@ document.addEventListener('DOMContentLoaded', function() {
 <div class="row">
     <!-- Left Column - Task Details -->
     <div class="col-md-4">
+        
 		
 		<div class="page-header">
 			<h1 style="display: flex; align-items: center; gap: 8px; ">
@@ -638,90 +796,174 @@ document.addEventListener('DOMContentLoaded', function() {
             </h1>
 		</div>
 
+
         <div class="profile-user-info profile-user-info-striped">
 
 		<div class="profile-info-row">
 
-                <div class="profile-info-name"> Created By </div>
-                <div class="profile-info-value">
-                    <?php 
-                    $createdByName = 'Unknown User';
-                    if (!empty($task['createdbyid'])) {
-                        $createdbyid = mysqli_real_escape_string($mysqlconn, $task['createdbyid']);
-                        $user_query = mysqli_query($mysqlconn, "SELECT user_firstname, user_lastname FROM sys_usertb WHERE id = '$createdbyid'");
-                        if ($user_query) {
-                            $user_data = mysqli_fetch_assoc($user_query);
-                            $createdByName = $user_data ? htmlspecialchars($user_data['user_firstname'].' '.$user_data['user_lastname']) : 'Unknown User';
-                        }
-                    }
-                    echo '<span class="editable" id="createdBy">' . $createdByName . '</span>';
-                    ?>
-                </div>
-            </div>
-			<hr class="hr-8 dotted">
-			<div class="profile-info-row">
+        <div class="profile-info-row">
                 <div class="profile-info-name"> 
-				<span class="editable" id="istask">
-					
-					<?php 
-						$istaskValue = $task['istask'] ?? 0;
-						echo htmlspecialchars($istaskValue == 1 ? 'Assignment ID' : ($istaskValue == 2 ? 'Ticket ID' : 'N/A')); 
-					?>
-				</span>				
-				</div>
-                <div class="profile-info-value">
+                <span class="editable" id="istask">
+                    <?php 
+                        $istaskValue = $task['istask'] ?? 0;
+                        echo htmlspecialchars($istaskValue == 1 ? 'Assignment ID' : ($istaskValue == 2 ? 'Ticket ID' : 'N/A')); 
+                    ?>
+                </span>				
+                </div>
+                <div class="profile-info-value" style="display: flex; justify-content: space-between; align-items: center;">
                     <span class="editable" id="ticketID"><?php echo htmlspecialchars($task['srn_id'] ?? 'N/A'); ?></span>
+                    <div style="margin-left: auto;">
+                        <!-- <button class="btn btn-xs btn-copy" onclick="copyTicketID(this)" style="background: transparent; border: none; color: #666; padding: 2px 5px;">
+                            <i class="ace-icon fa fa-copy"></i> 
+                        </button> -->
+                        <!-- <button class="btn btn-xs btn-copy" onclick="copyTicketLink(this)" style="background: transparent; border: none; color: #666; padding: 2px 5px;">
+                            <i class="ace-icon fa fa-link"></i>
+                        </button> -->
+                    </div>
                 </div>
             </div>
 
-            <div class="profile-info-row">
-                <div class="profile-info-name"> Description </div>
-                <div class="profile-info-value">
-                    <span class="editable" id="description"><?php echo strip_tags($task['description'] ?? 'N/A'); ?></span>
-                </div>
-            </div>
-			
-			<hr class="hr-8 dotted">
-		<div class="profile-info-row">
-                <div class="profile-info-name"> Project Owner </div>
-                <div class="profile-info-value">
-                    <?php 
-                    $projectName = 'N/A';
-                    if (!empty($task['projectid'])) {
-                        $project_sql = "SELECT projectname FROM sys_projecttb WHERE id = " . intval($task['projectid']);
-                        $project_result = mysqli_query($mysqlconn, $project_sql);
-                        
-                        if ($project_result && mysqli_num_rows($project_result) > 0) {
-                            $project = mysqli_fetch_assoc($project_result);
-                            $projectName = htmlspecialchars($project['projectname']);
+        <!-- task status and priority in one row -->
+        <div class="profile-info-row">
+            <div class="profile-info-name">Status &amp; Priority Level</div>
+            <div class="profile-info-value">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <!-- Status Section -->
+                    <div>
+                    <?php
+                        // Get the current status from the database
+                        $current_status = 'N/A';
+                        if (!empty($task['statusid'])) {
+                            $status_sql = "SELECT statusname FROM sys_taskstatustb WHERE id = " . intval($task['statusid']);
+                            $status_result = mysqli_query($mysqlconn, $status_sql);
+                            
+                            if ($status_result && mysqli_num_rows($status_result) > 0) {
+                                $status = mysqli_fetch_assoc($status_result);
+                                $current_status = trim($status['statusname']);
+                            }
                         }
-                    }
-                    echo '<span class="editable" id="project">' . $projectName . '</span>';
-                    ?>
-                </div>
-            </div>
-
-			<div class="profile-info-row">
-                <div class="profile-info-name"> Priority Level</div>
-                <div class="profile-info-value">
-                    <?php 
-                    $priorityName = 'N/A';
-                    if (!empty($task['priorityid'])) {
-                        $priority_sql = "SELECT priorityname FROM sys_priorityleveltb WHERE id = " . intval($task['priorityid']);
-                        $priority_result = mysqli_query($mysqlconn, $priority_sql);
                         
-                        if ($priority_result && mysqli_num_rows($priority_result) > 0) {  // Changed from $status_result to $priority_result
-                            $priority = mysqli_fetch_assoc($priority_result);
-                            $priorityName = htmlspecialchars($priority['priorityname']);  
+                        // Check if the task is past due
+                        $is_past_due = false;
+                        $target_date = !empty($task['deadline']) ? strtotime($task['deadline']) : null;
+                        $actual_end_date = !empty($task['enddate']) ? strtotime($task['enddate']) : null;
+                        
+                        if ($target_date) {
+                            if (!$actual_end_date && time() > $target_date) {
+                                $is_past_due = true;
+                            } elseif ($actual_end_date && $actual_end_date > $target_date) {
+                                $is_past_due = true;
+                            }
                         }
-                    }
-                    echo '<span class="editable" id="priority">' . $priorityName . '</span>';
+                        
+                        $statuses = [
+                            'NEW' => 'status-new',
+                            'REJECTED' => 'status-rejected',
+                            'INPROG' => 'status-inprog',
+                            'PENDING' => 'status-pending',
+                            'CANCELLED' => 'status-cancelled',
+                            'DONE' => 'status-done',
+                            'PAST DUE' => 'status-pastdue'
+                        ];
+                        
+                        foreach ($statuses as $status => $cssClass) {
+                            $isActive = false;
+                            if (strcasecmp($current_status, $status) === 0) {
+                                $isActive = true;
+                            }
+                            
+                            if ($status === 'PAST DUE' && $is_past_due) {
+                                $isActive = true;
+                            }
+                            
+                            if ($isActive) {
+                                $buttonClass = "status-badge $cssClass";
+                                echo '<span class="' . $buttonClass . '">' . $status . '</span>';
+                            }
+                        }
                     ?>
+                    </div>
+                    
+                    <!-- Separator -->
+                    <div class="separator" style="width: 1px; height: 24px; background-color: #ddd;"></div>
+                    
+                    <!-- Priority Section -->
+                    <div>
+                    <?php
+                        // Get the current priority from the database
+                        $current_priority = 'N/A';
+                        if (!empty($task['priorityid'])) {
+                            $priority_sql = "SELECT priorityname FROM sys_priorityleveltb WHERE id = " . intval($task['priorityid']);
+                            $priority_result = mysqli_query($mysqlconn, $priority_sql);
+                            
+                            if ($priority_result && mysqli_num_rows($priority_result) > 0) {
+                                $priority = mysqli_fetch_assoc($priority_result);
+                                $current_priority = trim($priority['priorityname']);
+                            }
+                        }
+                        
+                        // Priority levels with their corresponding colors
+                        $priorities = [
+                            'LOW PRIORITY' => '#28a745',      // Green
+                            'MEDIUM PRIORITY' => '#ffc107',    // Yellow
+                            'HIGH PRIORITY' => '#fd7e14',      // Orange
+                            'CRITICAL PRIORITY' => '#dc3545'   // Red
+                        ];
+                        
+                        foreach ($priorities as $priority => $color) {
+                            if (strcasecmp($current_priority, str_replace(' PRIORITY', '', $priority)) === 0) {
+                                echo '<span class="priority-badge" style="background-color: ' . $color . ';">' . $priority . '</span>';
+                            }
+                        }
+                    ?>
+                    </div>
                 </div>
             </div>
+        </div>
+        
+        <hr class="hr-8 dotted">
+        
+       
+        
+            <div class="profile-info-name"> Created By/ Company </div>
+            <div class="profile-info-value">
+    <?php 
+    $createdByName = 'Unknown User';
+    if (!empty($task['createdbyid'])) {
+        $createdbyid = mysqli_real_escape_string($mysqlconn, $task['createdbyid']);
+        $user_query = mysqli_query($mysqlconn, "SELECT user_firstname, user_lastname FROM sys_usertb WHERE id = '$createdbyid'");
+        if ($user_query) {
+            $user_data = mysqli_fetch_assoc($user_query);
+            $createdByName = $user_data ? htmlspecialchars($user_data['user_firstname'].' '.$user_data['user_lastname']) : 'Unknown User';
+        }
+    }
+    echo '<span class="editable" id="createdBy">' . $createdByName . '</span>';
+    ?>
+</div>
 
-            
-
+<div class="profile-info-value">
+    <?php 
+    $companyName = 'Unknown Company';
+    if (!empty($task['createdbyid'])) {
+        $createdbyid = mysqli_real_escape_string($mysqlconn, $task['createdbyid']);
+        
+        // Get company of the creator through user table
+        $company_query = mysqli_query($mysqlconn, "
+            SELECT c.clientname 
+            FROM sys_usertb u
+            JOIN sys_clienttb c ON u.companyid = c.id
+            WHERE u.id = '$createdbyid'
+        ");
+        
+        if ($company_query) {
+            $company_data = mysqli_fetch_assoc($company_query);
+            $companyName = $company_data ? htmlspecialchars($company_data['clientname']) : 'Unknown Company';
+        }
+    }
+    echo '<span class="editable" id="companyName">' . $companyName . '</span>';
+    ?>
+</div>
+            </div>
             <div class="profile-info-row">
                 <div class="profile-info-name"> Assignee </div>
                 <div class="profile-info-value">
@@ -746,48 +988,78 @@ document.addEventListener('DOMContentLoaded', function() {
                         }
                     }
                     echo '<span class="editable" id="assignee">' . 
-                         (!empty($assigneeNames) ? implode(', ', $assigneeNames) : 'N/A') . 
+                         (!empty($assigneeNames) ? implode(', ', $assigneeNames) : 'Not yet Assigned.') . 
                          '</span>';
                     ?>
                 </div>
             </div>
-
-			<div class="profile-info-row">
-                <div class="profile-info-name"> Target Date </div>
+            <!-- <div class="profile-info-row">
+                <div class="profile-info-name"> Ticket Date Created </div>
                 <div class="profile-info-value">
-                    <span class="editable" id="deadline"><?php echo !empty($task['deadline']) ? htmlspecialchars(date('Y-m-d', strtotime($task['deadline']))) : 'N/A'; ?></span>
+                    <?php
+                    echo '<span class="editable" id="ticketDateCreated">' .
+                         (!empty($task['datetimecreated'])
+                            ? htmlspecialchars(date('M d, Y h:i A', strtotime($task['datetimecreated'])))
+                            : 'N/A') .
+                         '</span>';
+                    ?>
+                </div>
+            </div> -->
+			<hr class="hr-8 dotted">
+			
+
+            <div class="profile-info-row">
+                <div class="profile-info-name"> Description </div>
+                <div class="profile-info-value">
+                    <div class="description-container">
+                        <!-- Add copy button -->
+                        <!-- <button onclick="copyDescription()" class="btn btn-xs btn-light" style="float: right;">
+                            <i class="ace-icon fa fa-copy"></i> 
+                        </button> -->
+                        <span class="editable description-text" id="description"><?php 
+                            if ($task['description'] === NULL || $task['description'] === '') {
+                                echo 'No description available for this task.';
+                            } else {
+                                $description = $task['description'];
+                                $description = strip_tags($description, '<p><br><a>');
+                                
+                                // Handle literal \n and normalize line endings
+                                $description = str_replace('\\n', "\n", $description);
+                                $description = str_replace(["\r\n", "\r"], "\n", $description);
+                                
+                                // Convert plain newlines to <br> only if they're not between </p> and <p>
+                                $description = preg_replace('/(?<!>)\n(?!<)/', "<br>", $description);
+                                
+                                // Convert URLs to clickable links (only if they're not already in <a> tags)
+                                $description = preg_replace(
+                                    '/(?<!href=")[^<>"\']*?(https?:\/\/[^\s<>"\']+)/i',
+                                    '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>',
+                                    $description
+                                );
+                                
+                                echo $description;
+                            }
+                        ?></span>
+                    </div>
                 </div>
             </div>
-
-			<div class="profile-info-row">
-                <div class="profile-info-name"> Start Date </div>
-                <div class="profile-info-value">
-                    <span class="editable" id="startdate"><?php echo !empty($task['startdate']) ? htmlspecialchars(date('Y-m-d', strtotime($task['startdate']))) : 'N/A'; ?></span>
-                </div>
-            </div>
-
-			<div class="profile-info-row">
-                <div class="profile-info-name"> Actual End Date </div>
-                <div class="profile-info-value">
-                    <span class="editable" id="enddate"><?php echo !empty($task['enddate']) ? htmlspecialchars(date('Y-m-d', strtotime($task['enddate']))) : 'N/A'; ?></span>
-                </div>
-            </div>
-
-			<div class="profile-info-row">
-                <div class="profile-info-name"> Task Status </div>
+			
+			<hr class="hr-8 dotted">
+		    <div class="profile-info-row">
+                <div class="profile-info-name"> Project Owner </div>
                 <div class="profile-info-value">
                     <?php 
-                    $statusName = 'N/A';
-                    if (!empty($task['statusid'])) {
-                        $status_sql = "SELECT statusname FROM sys_taskstatustb WHERE id = " . intval($task['statusid']);
-                        $status_result = mysqli_query($mysqlconn, $status_sql);
+                    $projectName = 'N/A';
+                    if (!empty($task['projectid'])) {
+                        $project_sql = "SELECT projectname FROM sys_projecttb WHERE id = " . intval($task['projectid']);
+                        $project_result = mysqli_query($mysqlconn, $project_sql);
                         
-                        if ($status_result && mysqli_num_rows($status_result) > 0) {
-                            $status = mysqli_fetch_assoc($status_result);
-                            $statusName = htmlspecialchars($status['statusname']);  
+                        if ($project_result && mysqli_num_rows($project_result) > 0) {
+                            $project = mysqli_fetch_assoc($project_result);
+                            $projectName = htmlspecialchars($project['projectname']);
                         }
                     }
-                    echo '<span class="editable" id="status">' . $statusName . '</span>';
+                    echo '<span class="editable" id="project">' . $projectName . '</span>';
                     ?>
                 </div>
             </div>
@@ -811,8 +1083,133 @@ document.addEventListener('DOMContentLoaded', function() {
                 </div>
             </div>
 
+            <hr class="hr-8 dotted">
+
+			<!-- <div class="profile-info-row">
+                <div class="profile-info-name"> Priority Level</div>
+                <div class="profile-info-value">
+                    <?php 
+                    $priorityName = 'N/A';
+                    if (!empty($task['priorityid'])) {
+                        $priority_sql = "SELECT priorityname FROM sys_priorityleveltb WHERE id = " . intval($task['priorityid']);
+                        $priority_result = mysqli_query($mysqlconn, $priority_sql);
+                        
+                        if ($priority_result && mysqli_num_rows($priority_result) > 0) {  // Changed from $status_result to $priority_result
+                            $priority = mysqli_fetch_assoc($priority_result);
+                            $priorityName = htmlspecialchars($priority['priorityname']);  
+                        }
+                    }
+                    echo '<span class="editable" id="priority">' . $priorityName . '</span>';
+                    ?>
+                </div>
+            </div> -->
+
+            
+
+            
+            <div class="profile-info-row">
+                <div class="profile-info-name"> Date Ticket Filed</div>
+                <div class="profile-info-value">
+                    <?php 
+                    if (!empty($task['datetimecreated'])) {
+                        $createdTs = strtotime($task['datetimecreated']);
+                        $friendlyDate = date('M j, Y • g:i A', $createdTs);
+                        $exactIso = date('Y-m-d H:i:s', $createdTs);
+
+                        echo '<span class="editable" id="datetimecreated" title="' . htmlspecialchars($exactIso) . '">' . htmlspecialchars($friendlyDate) . '</span>';
+                    } else {
+                        echo 'N/A';
+                    }
+                    ?>
+                </div>
+            </div>
+
+            <div class="profile-info-row">
+                <div class="profile-info-name"> Start Date </div>
+                <div class="profile-info-value">
+                    <span class="editable" id="startdate"><?php echo (!empty($task['startdate']) && $task['startdate'] !== '1900-01-01') ? htmlspecialchars(date('Y-m-d', strtotime($task['startdate']))) : 'N/A'; ?></span>
+                </div>
+            </div>
+
+			<div class="profile-info-row">
+                <div class="profile-info-name"> Target Date </div>
+                <div class="profile-info-value">
+                    <span class="editable" id="deadline"><?php echo (!empty($task['deadline']) && $task['deadline'] !== '1900-01-01') ? htmlspecialchars(date('Y-m-d', strtotime($task['deadline']))) : 'N/A'; ?></span>
+                </div>
+            </div>
+
+            <div class="profile-info-row">
+                <div class="profile-info-name"> Actual End Date </div>
+                <div class="profile-info-value">
+                    <span class="editable" id="enddate"><?php echo (!empty($task['enddate']) && $task['enddate'] !== '1900-01-01') ? htmlspecialchars(date('Y-m-d', strtotime($task['enddate']))) : 'N/A'; ?></span>
+                </div>
+            </div>
+
 			
+
+			
+
+			<!-- <div class="profile-info-row">
+                <div class="profile-info-name"> Task Status </div>
+                <div class="profile-info-value">
+                    <?php 
+                    $statusName = 'N/A';
+                    if (!empty($task['statusid'])) {
+                        $status_sql = "SELECT statusname FROM sys_taskstatustb WHERE id = " . intval($task['statusid']);
+                        $status_result = mysqli_query($mysqlconn, $status_sql);
+                        
+                        if ($status_result && mysqli_num_rows($status_result) > 0) {
+                            $status = mysqli_fetch_assoc($status_result);
+                            $statusName = htmlspecialchars($status['statusname']);  
+                        }
+                    }
+                    echo '<span class="editable" id="status">' . $statusName . '</span>';
+                    ?>
+                </div>
+            </div> -->
+
+
+           
+
+			<hr class="hr-8 dotted">
+			
+			<div class="profile-info-row">
+			<div class="profile-info-name" style="color: green;"> Resolution </div>
+                <div class="profile-info-value">
+                    <?php 
+                    $resolution = 'No resolution yet';
+                    if (!empty($task['resolution']) && $task['resolution'] !== 'NULL' && $task['resolution'] !== '') {
+                        // First decode any HTML entities, then strip all HTML tags, then escape for display
+                        $resolution = htmlspecialchars(strip_tags(html_entity_decode($task['resolution'], ENT_QUOTES, 'UTF-8')));
+                        // Clean up any remaining HTML entities or special characters
+                        $resolution = preg_replace('/&[a-zA-Z0-9#]+;/', '', $resolution);
+                        // Trim whitespace
+                        $resolution = trim($resolution);
+                        
+                        // Check if after cleaning, we still have meaningful content
+                        if (empty($resolution) || strlen($resolution) < 3) {
+                            $resolution = 'No resolution yet';
+                        }
+                    }
+                    
+                    // Add styling for empty state
+                    $emptyClass = ($resolution === 'No resolution yet') ? ' style="color: #999; font-style: italic;"' : '';
+                    echo '<span class="editable" id="resolution"' . $emptyClass . '>' . $resolution . '</span>';
+                    ?>
+                </div>
+            </div>
+            
+
+           
+
+           
+
         </div>
+
+        <!-- <div class="alert alert-warning" style="display: flex; align-items: center; gap: 8px; font-size: 1.1em; margin-top: 10px;">
+            <i class="ace-icon fa fa-exclamation-triangle" style="color: #fd7e14;"></i>
+            <span style="color: #dc3545;">Your response within 3 working days is highly appreciated. Your ticket might be closed if we did not hear from you.</span>
+        </div> -->
 		<!-- <div style="text-align: right; margin-top: 20px;">
             <button onclick="showUpdateTask('<?php echo $taskId;?>');" 
                 class="btn btn-primary <?php echo $myClass; ?>">
@@ -863,7 +1260,7 @@ document.addEventListener('DOMContentLoaded', function() {
                              
 
                         <div class="comment-form">
-                            <form id="commentForm" method="POST" action="add_comments.php">
+                            <form id="commentForm" method="POST" action="add_comments.php" onkeydown="if(event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); this.submit(); }">
                             <div class="form-group">
                                 <input type="hidden" name="taskId" value="<?php echo $task_id; ?>">
                                 <input type="hidden" name="subject" value="<?php echo htmlspecialchars($task['subject'] ?? ''); ?>">
@@ -882,7 +1279,7 @@ document.addEventListener('DOMContentLoaded', function() {
                                     </button>
                                 </div>
                                 <div style="display: flex; gap: 8px; align-items: center;">
-								<div class="widget-toolbar action-buttons">
+                                <div class="widget-toolbar action-buttons">
                                         <span id="fileNameDisplay" style="font-size: 12px; color: #666; margin-left: 4px;">
                                             No files selected
                                         </span>
@@ -997,7 +1394,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
             function buildCommentHtml(comments, level = 0, showCount = 5) {
                 let html = '';
-                
                 comments.forEach(function(comment, index) {
                     // Skip comments with type 'file'
                     if (comment.type === 'file') {
@@ -1024,7 +1420,7 @@ document.addEventListener('DOMContentLoaded', function() {
                                              alt="Attached Image" 
                                              class="${lazyClass}"
                                              style="max-width: 150px; max-height: 150px; border-radius: 4px; cursor: pointer;"
-                                             onclick="previewImage('${filePath}')">
+                                             onclick="previewImage(this, null, null, null, null)">
                                     </div>
                                 `;
                             } else {
@@ -1043,27 +1439,60 @@ document.addEventListener('DOMContentLoaded', function() {
                         fileHtml += '</div>';
                     }
 
+                    // Store user data for mentions
+                    const userData = {
+                        username: comment.username,
+                        firstname: comment.firstname || '',
+                        lastname: comment.lastname || '',
+                        email: comment.email || '',
+                        photo: comment.photo
+                    };
+
+                    // Process message to highlight mentions and make them clickable
+                    // First, replace newlines with <br> and clean up the message
+                    let processedMessage = comment.message
+                        .replace(/\\n/g, '<br>') // Replace literal \n with line breaks
+                        .replace(/\n/g, '<br>')  // Replace actual newlines with line breaks
+                        .trim(); // Remove extra whitespace
+
+                    // Then process mentions
+                    processedMessage = processedMessage.replace(/@(\w+)/g, function(match, username) {
+                        return `<a href="javascript:void(0);" 
+                                  class="mention-highlight" 
+                                  onclick="showUserProfile('${username}')">${match}</a>`;
+                    });
+
                     html += `
-                        <div class="profile-activity clearfix ${lazyClass}" style="margin-left: ${level * 40}px; position: relative;">
+                        <div class="profile-activity clearfix" data-comment-id="${comment.id}" style="margin-left: ${level * 40}px; position: relative;">
                             <div style="position: relative;">
                                 <img class="pull-left" alt="${comment.username}'s avatar" 
-                                     src="${index < showCount ? '../assets/images/avatars/avatar5.png' : '#'}" 
-                                     data-src="../assets/images/avatars/avatar5.png" />
+                                     src="${index < showCount ? comment.photo : '#'}" 
+                                     data-src="${comment.photo}"
+                                     data-firstname="${comment.firstname || ''}"
+                                     data-lastname="${comment.lastname || ''}"
+                                     data-username="${comment.username}"
+                                     data-email="${comment.email || ''}"
+                                     style="width: 36px; height: 36px; border-radius: 50%; object-fit: cover; cursor: pointer;"
+                                     onclick="previewImage(this, '${comment.firstname || ''}', '${comment.lastname || ''}', '${comment.username}', '${comment.email || ''}')" />
                                 <div style="margin-left: 50px;">
-                                    <div style="display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px;">
+                                    <div style="display: flex; align-items: flex-start; gap: 8px; margin-bottom: 4px;">
                                         <a class="user" href="#" style="font-weight: 600; color: #2a6496; text-decoration: none;">${comment.username}</a>
-                                        <div class="comment-text" style="font-size: 14px; line-height: 1.5; color: #555;">
-                                            ${comment.message}
+                                        <div class="comment-text" style="font-size: 14px; line-height: 1.5; color: #555; word-break: break-word;">
+                                            ${processedMessage}
                                         </div>
                                     </div>
                                     ${fileHtml}
-                                    <div class="time" style="font-size: 10px; color: #999; font-weight: 1000; margin-top: 4px;">
+                                    <div class="time" style="font-size: 10px; color: #999; font-weight: 1000;">
                                         <i class="ace-icon fa fa-clock-o"></i>
                                         ${comment.time}
                                         ${comment.parent_id ? '<span class="reply-indicator" style="margin-left: 8px; color: #666; font-size: 10px;"> Replied</span>' : ''}
                                         <a href="#" class="reply-btn" data-comment-id="${comment.id}" style="margin-left: 8px; padding: 0 4px; background: transparent; border: none; color: #999;">
                                             <i class="ace-icon fa fa-reply" style="font-size: 10px;"></i>
                                         </a>
+                                        <button class="like-btn" data-comment-id="${comment.id}" style="background: none; border: none; color: ${comment.user_liked ? '#e74c3c' : '#999'}; cursor: pointer; padding: 0 4px;">
+                                            <i class="ace-icon fa fa-heart"></i>
+                                            <span class="like-count">${comment.likes || 0}</span>
+                                        </button>
                                     </div>
                                 </div>
                             </div>
@@ -1071,8 +1500,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     `;
                     
                     if (comment.replies && comment.replies.length > 0) {
-                        comment.replies.sort((a, b) => new Date(a.time) - new Date(b.time)).reverse();
-                        html += buildCommentHtml(comment.replies, level + 1, showCount);
+                        comment.replies.sort((a, b) => new Date(b.datetimecreated) - new Date(a.datetimecreated));
+                        html += buildCommentHtml(comment.replies, level + 1);
                     }
                 });
 
@@ -1089,6 +1518,27 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
 
                 return html;
+            }
+
+            // Function to show user profile when mention is clicked
+            function showUserProfile(username) {
+                // Find the user data in the comments
+                $.ajax({
+                    url: 'get_user_info.php',
+                    method: 'GET',
+                    data: { username: username },
+                    success: function(userData) {
+                        if (userData) {
+                            previewImage(
+                                { src: userData.photo },
+                                userData.firstname,
+                                userData.lastname,
+                                userData.username,
+                                userData.email
+                            );
+                        }
+                    }
+                });
             }
 
             // Modify the load more button handler
@@ -1396,6 +1846,84 @@ document.addEventListener('DOMContentLoaded', function() {
                     loadTasks();
                 }
             });
+
+            // Handle like button clicks
+            $('#profile-feed-1').on('click', '.like-btn', function(e) {
+                e.preventDefault();
+                const btn = $(this);
+                const commentId = btn.data('comment-id');
+                const userId = <?php echo isset($_SESSION['userid']) ? $_SESSION['userid'] : 0; ?>;
+
+                if (!userId) {
+                    alert('Please log in to like comments');
+                    return;
+                }
+
+                $.ajax({
+                    url: 'toggle_like.php',
+                    method: 'POST',
+                    data: {
+                        comment_id: commentId,
+                        user_id: userId
+                    },
+                    success: function(response) {
+                        const data = JSON.parse(response);
+                        if (data.success) {
+                            // Update the like count
+                            btn.find('.like-count').text(data.likes);
+                            
+                            // Toggle the heart color
+                            if (data.action === 'liked') {
+                                btn.css('color', '#e74c3c');
+                            } else {
+                                btn.css('color', '#999');
+                            }
+                        }
+                    },
+                    error: function() {
+                        alert('Error toggling like');
+                    }
+                });
+            });
+
+            // Add this to your existing JavaScript section
+            $(document).ready(function() {
+                // Get the highlight parameter from URL
+                const urlParams = new URLSearchParams(window.location.search);
+                const highlightCommentId = urlParams.get('highlight');
+
+                if (highlightCommentId) {
+                    // Function to highlight the comment
+                    function highlightComment() {
+                        const commentElement = $(`.profile-activity[data-comment-id="${highlightCommentId}"]`);
+                        if (commentElement.length) {
+                            // Scroll to the comment
+                            $('html, body').animate({
+                                scrollTop: commentElement.offset().top - 100
+                            }, 1000);
+
+                            // Add highlight effect
+                            commentElement.css('background-color', '#fff3cd');
+                            setTimeout(() => {
+                                commentElement.css('transition', 'background-color 0.5s ease');
+                                commentElement.css('background-color', '');
+                            }, 2000);
+                        }
+                    }
+
+                    // Try to highlight immediately if comments are already loaded
+                    highlightComment();
+
+                    // If comments are loaded dynamically, wait for them and try again
+                    const checkExist = setInterval(function() {
+                        const commentElement = $(`.profile-activity[data-comment-id="${highlightCommentId}"]`);
+                        if (commentElement.length) {
+                            clearInterval(checkExist);
+                            highlightComment();
+                        }
+                    }, 100);
+                }
+            });
         });
         </script>
         <?php
@@ -1414,1439 +1942,15 @@ document.addEventListener('DOMContentLoaded', function() {
 
 											<div class="space-6"></div>
 											
-<!-- ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////// -->
-<!-- <div style=" bottom: 80px; width: 98%; text-align: center;">
-    <button type="button" class="btn btn-sm btn-primary btn-white btn-round">
-        <i class="ace-icon fa fa-rss bigger-150 middle orange2"></i>
-        <span class="bigger-110">View more activities</span>
-        <i class="icon-on-right ace-icon fa fa-arrow-right"></i>
-    </button>
-</div> -->
+
 
 										</div>
 									</div>
 								</div>
 
-								<div class="hide">
-									<div id="user-profile-2" class="user-profile">
-										<div class="tabbable">
-											<ul class="nav nav-tabs padding-18">
-                    <li class="active">
-													<a data-toggle="tab" href="#home">
-														<i class="green ace-icon fa fa-user bigger-120"></i>
-														Profile
-                        </a>
-                    </li>
-
-												<li>
-													<a data-toggle="tab" href="#feed">
-														<i class="orange ace-icon fa fa-rss bigger-120"></i>
-														Activity Feed
-                        </a>
-                    </li>
-
-												<li>
-													<a data-toggle="tab" href="#friends">
-														<i class="blue ace-icon fa fa-users bigger-120"></i>
-														Friends
-													</a>
-												</li>
-
-												<li>
-													<a data-toggle="tab" href="#pictures">
-														<i class="pink ace-icon fa fa-picture-o bigger-120"></i>
-														Pictures
-                        </a>
-                    </li>
-                </ul>
-
-											<div class="tab-content no-border padding-24">
-												<div id="home" class="tab-pane in active">
-													<div class="row">
-														<div class="col-xs-12 col-sm-3 center">
-															<span class="profile-picture">
-																<img class="editable img-responsive" alt="Alex's Avatar" id="avatar2" src="../assets/images/avatars/profile-pic.jpg" />
-															</span>
-
-															<div class="space space-4"></div>
-
-															<a href="#" class="btn btn-sm btn-block btn-success">
-																<i class="ace-icon fa fa-plus-circle bigger-120"></i>
-																<span class="bigger-110">Add as a friend</span>
-															</a>
-
-															<a href="#" class="btn btn-sm btn-block btn-primary">
-																<i class="ace-icon fa fa-envelope-o bigger-110"></i>
-																<span class="bigger-110">Send a message</span>
-															</a>
-														</div><!-- /.col -->
-
-														<div class="col-xs-12 col-sm-9">
-															<h4 class="blue">
-																<span class="middle">Alex M. Doe</span>
-
-																<span class="label label-purple arrowed-in-right">
-																	<i class="ace-icon fa fa-circle smaller-80 align-middle"></i>
-																	online
-																</span>
-															</h4>
-
-															<div class="profile-user-info">
-																<div class="profile-info-row">
-																	<div class="profile-info-name"> Username </div>
-
-																	<div class="profile-info-value">
-																		<span>alexdoe</span>
-																	</div>
-																</div>
-
-																<div class="profile-info-row">
-																	<div class="profile-info-name"> Location </div>
-
-																	<div class="profile-info-value">
-																		<i class="fa fa-map-marker light-orange bigger-110"></i>
-																		<span>Netherlands</span>
-																		<span>Amsterdam</span>
-																	</div>
-																</div>
-
-																<div class="profile-info-row">
-																	<div class="profile-info-name"> Age </div>
-
-																	<div class="profile-info-value">
-																		<span>38</span>
-																	</div>
-																</div>
-
-																<div class="profile-info-row">
-																	<div class="profile-info-name"> Joined </div>
-
-																	<div class="profile-info-value">
-																		<span>2010/06/20</span>
-																	</div>
-																</div>
-
-																<div class="profile-info-row">
-																	<div class="profile-info-name"> Last Online </div>
-
-																	<div class="profile-info-value">
-																		<span>3 hours ago</span>
-																	</div>
-																</div>
-															</div>
-
-															<div class="hr hr-8 dotted"></div>
-
-															<div class="profile-user-info">
-																<div class="profile-info-row">
-																	<div class="profile-info-name"> Website </div>
-
-																	<div class="profile-info-value">
-																		<a href="#" target="_blank">www.alexdoe.com</a>
-																	</div>
-																</div>
-
-																<div class="profile-info-row">
-																	<div class="profile-info-name">
-																		<i class="middle ace-icon fa fa-facebook-square bigger-150 blue"></i>
-																	</div>
-
-																	<div class="profile-info-value">
-																		<a href="#">Find me on Facebook</a>
-																	</div>
-																</div>
-
-																<div class="profile-info-row">
-																	<div class="profile-info-name">
-																		<i class="middle ace-icon fa fa-twitter-square bigger-150 light-blue"></i>
-																	</div>
-
-																	<div class="profile-info-value">
-																		<a href="#">Follow me on Twitter</a>
-																	</div>
-																</div>
-															</div>
-														</div><!-- /.col -->
-													</div><!-- /.row -->
-
-													<div class="space-20"></div>
-
-													<div class="row">
-														<div class="col-xs-12 col-sm-6">
-															<div class="widget-box transparent">
-																<div class="widget-header widget-header-small">
-																	<h4 class="widget-title smaller">
-																		<i class="ace-icon fa fa-check-square-o bigger-110"></i>
-																		Little About Me
-																	</h4>
-																</div>
-
-																<div class="widget-body">
-																	<div class="widget-main">
-																		<p>
-																			My job is mostly lorem ipsuming and dolor sit ameting as long as consectetur adipiscing elit.
-																		</p>
-																		<p>
-																			Sometimes quisque commodo massa gets in the way and sed ipsum porttitor facilisis.
-																		</p>
-																		<p>
-																			The best thing about my job is that vestibulum id ligula porta felis euismod and nullam quis risus eget urna mollis ornare.
-																		</p>
-																		<p>
-																			Thanks for visiting my profile.
-																		</p>
-																	</div>
-																</div>
-															</div>
-														</div>
-
-														<div class="col-xs-12 col-sm-6">
-															<div class="widget-box transparent">
-																<div class="widget-header widget-header-small header-color-blue2">
-																	<h4 class="widget-title smaller">
-																		<i class="ace-icon fa fa-lightbulb-o bigger-120"></i>
-																		My Skills
-																	</h4>
-																</div>
-
-																<div class="widget-body">
-																	<div class="widget-main padding-16">
-																		<div class="clearfix">
-																			<div class="grid3 center">
-																				<div class="easy-pie-chart percentage" data-percent="45" data-color="#CA5952">
-																					<span class="percent">45</span>%
-																				</div>
-
-																				<div class="space-2"></div>
-																				Graphic Design
-																			</div>
-
-																			<div class="grid3 center">
-																				<div class="center easy-pie-chart percentage" data-percent="90" data-color="#59A84B">
-																					<span class="percent">90</span>%
-																				</div>
-
-																				<div class="space-2"></div>
-																				HTML5 & CSS3
-																			</div>
-
-																			<div class="grid3 center">
-																				<div class="center easy-pie-chart percentage" data-percent="80" data-color="#9585BF">
-																					<span class="percent">80</span>%
-																				</div>
-
-																				<div class="space-2"></div>
-																				Javascript/jQuery
-																			</div>
-																		</div>
-
-																		<div class="hr hr-16"></div>
-
-																		<div class="profile-skills">
-																			<div class="progress">
-																				<div class="progress-bar" style="width:80%">
-																					<span class="pull-left">HTML5 & CSS3</span>
-																					<span class="pull-right">80%</span>
-																				</div>
-																			</div>
-
-																			<div class="progress">
-																				<div class="progress-bar progress-bar-success" style="width:72%">
-																					<span class="pull-left">Javascript & jQuery</span>
-
-																					<span class="pull-right">72%</span>
-																				</div>
-																			</div>
-
-																			<div class="progress">
-																				<div class="progress-bar progress-bar-purple" style="width:70%">
-																					<span class="pull-left">PHP & MySQL</span>
-
-																					<span class="pull-right">70%</span>
-																				</div>
-																			</div>
-
-																			<div class="progress">
-																				<div class="progress-bar progress-bar-warning" style="width:50%">
-																					<span class="pull-left">Wordpress</span>
-
-																					<span class="pull-right">50%</span>
-																				</div>
-																			</div>
-
-																			<div class="progress">
-																				<div class="progress-bar progress-bar-danger" style="width:38%">
-																					<span class="pull-left">Photoshop</span>
-
-																					<span class="pull-right">38%</span>
-																				</div>
-																			</div>
-																		</div>
-																	</div>
-																</div>
-															</div>
-														</div>
-													</div>
-												</div><!-- /#home -->
-
-												<div id="feed" class="tab-pane">
-													<div class="profile-feed row">
-														<div class="col-sm-6">
-															<div class="profile-activity clearfix">
-																<div>
-																	<img class="pull-left" alt="Alex Doe's avatar" src="../assets/images/avatars/avatar5.png" />
-																	<a class="user" href="#"> Alex Doe </a>
-																	changed his profile photo.
-																	<a href="#">Take a look</a>
-
-																	<div class="time">
-																		<i class="ace-icon fa fa-clock-o bigger-110"></i>
-																		an hour ago
-																	</div>
-																</div>
-
-																<div class="tools action-buttons">
-																	<a href="#" class="blue">
-																		<i class="ace-icon fa fa-pencil bigger-125"></i>
-																	</a>
-
-																	<a href="#" class="red">
-																		<i class="ace-icon fa fa-times bigger-125"></i>
-																	</a>
-																</div>
-															</div>
-
-															<div class="profile-activity clearfix">
-																<div>
-																	<img class="pull-left" alt="Susan Smith's avatar" src="../assets/images/avatars/avatar1.png" />
-																	<a class="user" href="#"> Susan Smith </a>
-
-																	is now friends with Alex Doe.
-																	<div class="time">
-																		<i class="ace-icon fa fa-clock-o bigger-110"></i>
-																		2 hours ago
-																	</div>
-																</div>
-
-																<div class="tools action-buttons">
-																	<a href="#" class="blue">
-																		<i class="ace-icon fa fa-pencil bigger-125"></i>
-																	</a>
-
-																	<a href="#" class="red">
-																		<i class="ace-icon fa fa-times bigger-125"></i>
-																	</a>
-																</div>
-															</div>
-
-															<div class="profile-activity clearfix">
-																<div>
-																	<i class="pull-left thumbicon fa fa-check btn-success no-hover"></i>
-																	<a class="user" href="#"> Alex Doe </a>
-																	joined
-																	<a href="#">Country Music</a>
-
-																	group.
-																	<div class="time">
-																		<i class="ace-icon fa fa-clock-o bigger-110"></i>
-																		5 hours ago
-																	</div>
-																</div>
-
-																<div class="tools action-buttons">
-																	<a href="#" class="blue">
-																		<i class="ace-icon fa fa-pencil bigger-125"></i>
-																	</a>
-
-																	<a href="#" class="red">
-																		<i class="ace-icon fa fa-times bigger-125"></i>
-																	</a>
-																</div>
-															</div>
-
-															<div class="profile-activity clearfix">
-																<div>
-																	<i class="pull-left thumbicon fa fa-picture-o btn-info no-hover"></i>
-																	<a class="user" href="#"> Alex Doe </a>
-																	uploaded a new photo.
-																	<a href="#">Take a look</a>
-
-																	<div class="time">
-																		<i class="ace-icon fa fa-clock-o bigger-110"></i>
-																		5 hours ago
-																	</div>
-																</div>
-
-																<div class="tools action-buttons">
-																	<a href="#" class="blue">
-																		<i class="ace-icon fa fa-pencil bigger-125"></i>
-																	</a>
-
-																	<a href="#" class="red">
-																		<i class="ace-icon fa fa-times bigger-125"></i>
-																	</a>
-																</div>
-															</div>
-
-															<div class="profile-activity clearfix">
-																<div>
-																	<img class="pull-left" alt="David Palms's avatar" src="../assets/images/avatars/avatar4.png" />
-																	<a class="user" href="#"> David Palms </a>
-
-																	left a comment on Alex's wall.
-																	<div class="time">
-																		<i class="ace-icon fa fa-clock-o bigger-110"></i>
-																		8 hours ago
-																	</div>
-																</div>
-
-																<div class="tools action-buttons">
-																	<a href="#" class="blue">
-																		<i class="ace-icon fa fa-pencil bigger-125"></i>
-																	</a>
-
-																	<a href="#" class="red">
-																		<i class="ace-icon fa fa-times bigger-125"></i>
-																	</a>
-																</div>
-															</div>
-														</div><!-- /.col -->
-
-														<div class="col-sm-6">
-															<div class="profile-activity clearfix">
-																<div>
-																	<i class="pull-left thumbicon fa fa-pencil-square-o btn-pink no-hover"></i>
-																	<a class="user" href="#"> Alex Doe </a>
-																	published a new blog post.
-																	<a href="#">Read now</a>
-
-																	<div class="time">
-																		<i class="ace-icon fa fa-clock-o bigger-110"></i>
-																		11 hours ago
-																	</div>
-																</div>
-
-																<div class="tools action-buttons">
-																	<a href="#" class="blue">
-																		<i class="ace-icon fa fa-pencil bigger-125"></i>
-																	</a>
-
-																	<a href="#" class="red">
-																		<i class="ace-icon fa fa-times bigger-125"></i>
-																	</a>
-																</div>
-															</div>
-
-															<div class="profile-activity clearfix">
-																<div>
-																	<img class="pull-left" alt="Alex Doe's avatar" src="../assets/images/avatars/avatar5.png" />
-																	<a class="user" href="#"> Alex Doe </a>
-
-																	upgraded his skills.
-																	<div class="time">
-																		<i class="ace-icon fa fa-clock-o bigger-110"></i>
-																		12 hours ago
-																	</div>
-																</div>
-
-																<div class="tools action-buttons">
-																	<a href="#" class="blue">
-																		<i class="ace-icon fa fa-pencil bigger-125"></i>
-																	</a>
-
-																	<a href="#" class="red">
-																		<i class="ace-icon fa fa-times bigger-125"></i>
-																	</a>
-																</div>
-															</div>
-
-															<div class="profile-activity clearfix">
-																<div>
-																	<i class="pull-left thumbicon fa fa-key btn-info no-hover"></i>
-																	<a class="user" href="#"> Alex Doe </a>
-
-																	logged in.
-																	<div class="time">
-																		<i class="ace-icon fa fa-clock-o bigger-110"></i>
-																		12 hours ago
-																	</div>
-																</div>
-
-																<div class="tools action-buttons">
-																	<a href="#" class="blue">
-																		<i class="ace-icon fa fa-pencil bigger-125"></i>
-																	</a>
-
-																	<a href="#" class="red">
-																		<i class="ace-icon fa fa-times bigger-125"></i>
-																	</a>
-																</div>
-															</div>
-
-															<div class="profile-activity clearfix">
-																<div>
-																	<i class="pull-left thumbicon fa fa-power-off btn-inverse no-hover"></i>
-																	<a class="user" href="#"> Alex Doe </a>
-
-																	logged out.
-																	<div class="time">
-																		<i class="ace-icon fa fa-clock-o bigger-110"></i>
-																		16 hours ago
-																	</div>
-																</div>
-
-																<div class="tools action-buttons">
-																	<a href="#" class="blue">
-																		<i class="ace-icon fa fa-pencil bigger-125"></i>
-																	</a>
-
-																	<a href="#" class="red">
-																		<i class="ace-icon fa fa-times bigger-125"></i>
-																	</a>
-																</div>
-															</div>
-
-															<div class="profile-activity clearfix">
-																<div>
-																	<i class="pull-left thumbicon fa fa-key btn-info no-hover"></i>
-																	<a class="user" href="#"> Alex Doe </a>
-
-																	logged in.
-																	<div class="time">
-																		<i class="ace-icon fa fa-clock-o bigger-110"></i>
-																		16 hours ago
-																	</div>
-																</div>
-
-																<div class="tools action-buttons">
-																	<a href="#" class="blue">
-																		<i class="ace-icon fa fa-pencil bigger-125"></i>
-																	</a>
-
-																	<a href="#" class="red">
-																		<i class="ace-icon fa fa-times bigger-125"></i>
-																	</a>
-																</div>
-															</div>
-														</div><!-- /.col -->
-													</div><!-- /.row -->
-
-													<div class="space-12"></div>
-
-													<div class="center">
-														<button type="button" class="btn btn-sm btn-primary btn-white btn-round">
-															<i class="ace-icon fa fa-rss bigger-150 middle orange2"></i>
-															<span class="bigger-110">View more activities</span>
-
-															<i class="icon-on-right ace-icon fa fa-arrow-right"></i>
-														</button>
-													</div>
-												</div><!-- /#feed -->
-
-												<div id="friends" class="tab-pane">
-													<div class="profile-users clearfix">
-														<div class="itemdiv memberdiv">
-															<div class="inline pos-rel">
-																<div class="user">
-																	<a href="#">
-																		<img src="../assets/images/avatars/avatar4.png" alt="Bob Doe's avatar" />
-																	</a>
-																</div>
-
-																<div class="body">
-																	<div class="name">
-																		<a href="#">
-																			<span class="user-status status-online"></span>
-																			Bob Doe
-																		</a>
-																	</div>
-																</div>
-
-																<div class="popover">
-																	<div class="arrow"></div>
-
-																	<div class="popover-content">
-																		<div class="bolder">Content Editor</div>
-
-																		<div class="time">
-																			<i class="ace-icon fa fa-clock-o middle bigger-120 orange"></i>
-																			<span class="green"> 20 mins ago </span>
-																		</div>
-
-																		<div class="hr dotted hr-8"></div>
-
-																		<div class="tools action-buttons">
-																			<a href="#">
-																				<i class="ace-icon fa fa-facebook-square blue bigger-150"></i>
-																			</a>
-
-																			<a href="#">
-																				<i class="ace-icon fa fa-twitter-square light-blue bigger-150"></i>
-																			</a>
-
-																			<a href="#">
-																				<i class="ace-icon fa fa-google-plus-square red bigger-150"></i>
-																			</a>
-																		</div>
-																	</div>
-																</div>
-															</div>
-														</div>
-
-														<div class="itemdiv memberdiv">
-															<div class="inline pos-rel">
-																<div class="user">
-																	<a href="#">
-																		<img src="../assets/images/avatars/avatar1.png" alt="Rose Doe's avatar" />
-																	</a>
-																</div>
-
-																<div class="body">
-																	<div class="name">
-																		<a href="#">
-																			<span class="user-status status-offline"></span>
-																			Rose Doe
-																		</a>
-																	</div>
-																</div>
-
-																<div class="popover">
-																	<div class="arrow"></div>
-
-																	<div class="popover-content">
-																		<div class="bolder">Graphic Designer</div>
-
-																		<div class="time">
-																			<i class="ace-icon fa fa-clock-o middle bigger-120 grey"></i>
-																			<span class="grey"> 30 min ago </span>
-																		</div>
-
-																		<div class="hr dotted hr-8"></div>
-
-																		<div class="tools action-buttons">
-																			<a href="#">
-																				<i class="ace-icon fa fa-facebook-square blue bigger-150"></i>
-																			</a>
-
-																			<a href="#">
-																				<i class="ace-icon fa fa-twitter-square light-blue bigger-150"></i>
-																			</a>
-
-																			<a href="#">
-																				<i class="ace-icon fa fa-google-plus-square red bigger-150"></i>
-																			</a>
-																		</div>
-																	</div>
-																</div>
-															</div>
-														</div>
-
-														<div class="itemdiv memberdiv">
-															<div class="inline pos-rel">
-																<div class="user">
-																	<a href="#">
-																		<img src="../assets/images/avatars/avatar.png" alt="Jim Doe's avatar" />
-																	</a>
-																</div>
-
-																<div class="body">
-																	<div class="name">
-																		<a href="#">
-																			<span class="user-status status-busy"></span>
-																			Jim Doe
-																		</a>
-																	</div>
-																</div>
-
-																<div class="popover">
-																	<div class="arrow"></div>
-
-																	<div class="popover-content">
-																		<div class="bolder">SEO &amp; Advertising</div>
-
-																		<div class="time">
-																			<i class="ace-icon fa fa-clock-o middle bigger-120 red"></i>
-																			<span class="grey"> 1 hour ago </span>
-																		</div>
-
-																		<div class="hr dotted hr-8"></div>
-
-																		<div class="tools action-buttons">
-																			<a href="#">
-																				<i class="ace-icon fa fa-facebook-square blue bigger-150"></i>
-																			</a>
-
-																			<a href="#">
-																				<i class="ace-icon fa fa-twitter-square light-blue bigger-150"></i>
-																			</a>
-
-																			<a href="#">
-																				<i class="ace-icon fa fa-google-plus-square red bigger-150"></i>
-																			</a>
-																		</div>
-																	</div>
-																</div>
-															</div>
-														</div>
-
-														<div class="itemdiv memberdiv">
-															<div class="inline pos-rel">
-																<div class="user">
-																	<a href="#">
-																		<img src="../assets/images/avatars/avatar5.png" alt="Alex Doe's avatar" />
-																	</a>
-																</div>
-
-																<div class="body">
-																	<div class="name">
-																		<a href="#">
-																			<span class="user-status status-idle"></span>
-																			Alex Doe
-																		</a>
-																	</div>
-																</div>
-
-																<div class="popover">
-																	<div class="arrow"></div>
-
-																	<div class="popover-content">
-																		<div class="bolder">Marketing</div>
-
-																		<div class="time">
-																			<i class="ace-icon fa fa-clock-o middle bigger-120 orange"></i>
-																			<span class=""> 40 minutes idle </span>
-																		</div>
-
-																		<div class="hr dotted hr-8"></div>
-
-																		<div class="tools action-buttons">
-																			<a href="#">
-																				<i class="ace-icon fa fa-facebook-square blue bigger-150"></i>
-																			</a>
-
-																			<a href="#">
-																				<i class="ace-icon fa fa-twitter-square light-blue bigger-150"></i>
-																			</a>
-
-																			<a href="#">
-																				<i class="ace-icon fa fa-google-plus-square red bigger-150"></i>
-																			</a>
-																		</div>
-																	</div>
-																</div>
-															</div>
-														</div>
-
-														<div class="itemdiv memberdiv">
-															<div class="inline pos-rel">
-																<div class="user">
-																	<a href="#">
-																		<img src="../assets/images/avatars/avatar2.png" alt="Phil Doe's avatar" />
-																	</a>
-																</div>
-
-																<div class="body">
-																	<div class="name">
-																		<a href="#">
-																			<span class="user-status status-online"></span>
-																			Phil Doe
-																		</a>
-																	</div>
-																</div>
-
-																<div class="popover">
-																	<div class="arrow"></div>
-
-																	<div class="popover-content">
-																		<div class="bolder">Public Relations</div>
-
-																		<div class="time">
-																			<i class="ace-icon fa fa-clock-o middle bigger-120 orange"></i>
-																			<span class="green"> 2 hours ago </span>
-																		</div>
-
-																		<div class="hr dotted hr-8"></div>
-
-																		<div class="tools action-buttons">
-																			<a href="#">
-																				<i class="ace-icon fa fa-facebook-square blue bigger-150"></i>
-																			</a>
-
-																			<a href="#">
-																				<i class="ace-icon fa fa-twitter-square light-blue bigger-150"></i>
-																			</a>
-
-																			<a href="#">
-																				<i class="ace-icon fa fa-google-plus-square red bigger-150"></i>
-																			</a>
-																		</div>
-																	</div>
-																</div>
-															</div>
-														</div>
-
-														<div class="itemdiv memberdiv">
-															<div class="inline pos-rel">
-																<div class="user">
-																	<a href="#">
-																		<img src="../assets/images/avatars/avatar3.png" alt="Susan Doe's avatar" />
-																	</a>
-																</div>
-
-																<div class="body">
-																	<div class="name">
-																		<a href="#">
-																			<span class="user-status status-online"></span>
-																			Susan Doe
-																		</a>
-																	</div>
-																</div>
-
-																<div class="popover">
-																	<div class="arrow"></div>
-
-																	<div class="popover-content">
-																		<div class="bolder">HR Management</div>
-
-																		<div class="time">
-																			<i class="ace-icon fa fa-clock-o middle bigger-120 orange"></i>
-																			<span class="green"> 20 mins ago </span>
-																		</div>
-
-																		<div class="hr dotted hr-8"></div>
-
-																		<div class="tools action-buttons">
-																			<a href="#">
-																				<i class="ace-icon fa fa-facebook-square blue bigger-150"></i>
-																			</a>
-
-																			<a href="#">
-																				<i class="ace-icon fa fa-twitter-square light-blue bigger-150"></i>
-																			</a>
-
-																			<a href="#">
-																				<i class="ace-icon fa fa-google-plus-square red bigger-150"></i>
-																			</a>
-																		</div>
-																	</div>
-																</div>
-															</div>
-														</div>
-
-														<div class="itemdiv memberdiv">
-															<div class="inline pos-rel">
-																<div class="user">
-																	<a href="#">
-																		<img src="../assets/images/avatars/avatar1.png" alt="Jennifer Doe's avatar" />
-																	</a>
-																</div>
-
-																<div class="body">
-																	<div class="name">
-																		<a href="#">
-																			<span class="user-status status-offline"></span>
-																			Jennifer Doe
-																		</a>
-																	</div>
-																</div>
-
-																<div class="popover">
-																	<div class="arrow"></div>
-
-																	<div class="popover-content">
-																		<div class="bolder">Graphic Designer</div>
-
-																		<div class="time">
-																			<i class="ace-icon fa fa-clock-o middle bigger-120 grey"></i>
-																			<span class="grey"> 2 hours ago </span>
-																		</div>
-
-																		<div class="hr dotted hr-8"></div>
-
-																		<div class="tools action-buttons">
-																			<a href="#">
-																				<i class="ace-icon fa fa-facebook-square blue bigger-150"></i>
-																			</a>
-
-																			<a href="#">
-																				<i class="ace-icon fa fa-twitter-square light-blue bigger-150"></i>
-																			</a>
-
-																			<a href="#">
-																				<i class="ace-icon fa fa-google-plus-square red bigger-150"></i>
-																			</a>
-																		</div>
-																	</div>
-																</div>
-															</div>
-														</div>
-
-														<div class="itemdiv memberdiv">
-															<div class="inline pos-rel">
-																<div class="user">
-																	<a href="#">
-																		<img src="../assets/images/avatars/avatar3.png" alt="Alexa Doe's avatar" />
-																	</a>
-																</div>
-
-																<div class="body">
-																	<div class="name">
-																		<a href="#">
-																			<span class="user-status status-offline"></span>
-																			Alexa Doe
-																		</a>
-																	</div>
-																</div>
-
-																<div class="popover">
-																	<div class="arrow"></div>
-
-																	<div class="popover-content">
-																		<div class="bolder">Accounting</div>
-
-																		<div class="time">
-																			<i class="ace-icon fa fa-clock-o middle bigger-120 grey"></i>
-																			<span class="grey"> 4 hours ago </span>
-																		</div>
-
-																		<div class="hr dotted hr-8"></div>
-
-																		<div class="tools action-buttons">
-																			<a href="#">
-																				<i class="ace-icon fa fa-facebook-square blue bigger-150"></i>
-																			</a>
-
-																			<a href="#">
-																				<i class="ace-icon fa fa-twitter-square light-blue bigger-150"></i>
-																			</a>
-
-																			<a href="#">
-																				<i class="ace-icon fa fa-google-plus-square red bigger-150"></i>
-																			</a>
-																		</div>
-																	</div>
-																</div>
-															</div>
-														</div>
-													</div>
-
-													<div class="hr hr10 hr-double"></div>
-
-													<ul class="pager pull-right">
-														<li class="previous disabled">
-															<a href="#">&larr; Prev</a>
-														</li>
-
-														<li class="next">
-															<a href="#">Next &rarr;</a>
-														</li>
-													</ul>
-												</div><!-- /#friends -->
-
-												<div id="pictures" class="tab-pane">
-													<ul class="ace-thumbnails">
-														<li>
-															<a href="#" data-rel="colorbox">
-																<img alt="150x150" src="../assets/images/gallery/thumb-1.jpg" />
-																<div class="text">
-																	<div class="inner">Sample Caption on Hover</div>
-																</div>
-															</a>
-
-															<div class="tools tools-bottom">
-																<a href="#">
-																	<i class="ace-icon fa fa-link"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-paperclip"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-pencil"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-times red"></i>
-																</a>
-															</div>
-														</li>
-
-														<li>
-															<a href="#" data-rel="colorbox">
-																<img alt="150x150" src="../assets/images/gallery/thumb-2.jpg" />
-																<div class="text">
-																	<div class="inner">Sample Caption on Hover</div>
-																</div>
-															</a>
-
-															<div class="tools tools-bottom">
-																<a href="#">
-																	<i class="ace-icon fa fa-link"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-paperclip"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-pencil"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-times red"></i>
-																</a>
-															</div>
-														</li>
-
-														<li>
-															<a href="#" data-rel="colorbox">
-																<img alt="150x150" src="../assets/images/gallery/thumb-3.jpg" />
-																<div class="text">
-																	<div class="inner">Sample Caption on Hover</div>
-																</div>
-															</a>
-
-															<div class="tools tools-bottom">
-																<a href="#">
-																	<i class="ace-icon fa fa-link"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-paperclip"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-pencil"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-times red"></i>
-																</a>
-															</div>
-														</li>
-
-														<li>
-															<a href="#" data-rel="colorbox">
-																<img alt="150x150" src="../assets/images/gallery/thumb-4.jpg" />
-																<div class="text">
-																	<div class="inner">Sample Caption on Hover</div>
-																</div>
-															</a>
-
-															<div class="tools tools-bottom">
-																<a href="#">
-																	<i class="ace-icon fa fa-link"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-paperclip"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-pencil"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-times red"></i>
-																</a>
-															</div>
-														</li>
-
-														<li>
-															<a href="#" data-rel="colorbox">
-																<img alt="150x150" src="../assets/images/gallery/thumb-5.jpg" />
-																<div class="text">
-																	<div class="inner">Sample Caption on Hover</div>
-																</div>
-															</a>
-
-															<div class="tools tools-bottom">
-																<a href="#">
-																	<i class="ace-icon fa fa-link"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-paperclip"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-pencil"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-times red"></i>
-																</a>
-															</div>
-														</li>
-
-														<li>
-															<a href="#" data-rel="colorbox">
-																<img alt="150x150" src="../assets/images/gallery/thumb-6.jpg" />
-																<div class="text">
-																	<div class="inner">Sample Caption on Hover</div>
-																</div>
-															</a>
-
-															<div class="tools tools-bottom">
-																<a href="#">
-																	<i class="ace-icon fa fa-link"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-paperclip"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-pencil"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-times red"></i>
-																</a>
-															</div>
-														</li>
-
-														<li>
-															<a href="#" data-rel="colorbox">
-																<img alt="150x150" src="../assets/images/gallery/thumb-1.jpg" />
-																<div class="text">
-																	<div class="inner">Sample Caption on Hover</div>
-																</div>
-															</a>
-
-															<div class="tools tools-bottom">
-																<a href="#">
-																	<i class="ace-icon fa fa-link"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-paperclip"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-pencil"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-times red"></i>
-																</a>
-															</div>
-														</li>
-
-														<li>
-															<a href="#" data-rel="colorbox">
-																<img alt="150x150" src="../assets/images/gallery/thumb-2.jpg" />
-																<div class="text">
-																	<div class="inner">Sample Caption on Hover</div>
-																</div>
-															</a>
-
-															<div class="tools tools-bottom">
-																<a href="#">
-																	<i class="ace-icon fa fa-link"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-paperclip"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-pencil"></i>
-																</a>
-
-																<a href="#">
-																	<i class="ace-icon fa fa-times red"></i>
-																</a>
-															</div>
-														</li>
-													</ul>
-												</div><!-- /#pictures -->
-											</div>
-										</div>
-									</div>
-								</div>
-
-								<div class="hide">
-									<div id="user-profile-3" class="user-profile row">
-										<div class="col-sm-offset-1 col-sm-10">
-											<div class="well well-sm">
-												<!-- -
-		<button type="button" class="close" data-dismiss="alert">&times;</button>
-		&nbsp; -->
-												<div class="inline middle blue bigger-110"> Your profile is 70% complete </div>
-
-												&nbsp; &nbsp; &nbsp;
-												<div style="width:200px;" data-percent="70%" class="inline middle no-margin progress progress-striped active pos-rel">
-													<div class="progress-bar progress-bar-success" style="width:70%"></div>
-												</div>
-											</div><!-- /.well -->
-
-											<div class="space"></div>
-
-											<form class="form-horizontal">
-												<div class="tabbable">
-													<ul class="nav nav-tabs padding-16">
-														<li class="active">
-															<a data-toggle="tab" href="#edit-basic">
-																<i class="green ace-icon fa fa-pencil-square-o bigger-125"></i>
-																Basic Info
-															</a>
-														</li>
-
-														<li>
-															<a data-toggle="tab" href="#edit-settings">
-																<i class="purple ace-icon fa fa-cog bigger-125"></i>
-																Settings
-															</a>
-														</li>
-
-														<li>
-															<a data-toggle="tab" href="#edit-password">
-																<i class="blue ace-icon fa fa-key bigger-125"></i>
-																Password
-															</a>
-														</li>
-													</ul>
-
-													<div class="tab-content profile-edit-tab-content">
-														<div id="edit-basic" class="tab-pane in active">
-															<h4 class="header blue bolder smaller">General</h4>
-
-															<div class="row">
-																<div class="col-xs-12 col-sm-4">
-																	<input type="file" />
-																</div>
-
-																<div class="vspace-12-sm"></div>
-
-																<div class="col-xs-12 col-sm-8">
-                                <div class="form-group">
-																		<label class="col-sm-4 control-label no-padding-right" for="form-field-username">Username</label>
-
-																		<div class="col-sm-8">
-																			<input class="col-xs-12 col-sm-10" type="text" id="form-field-username" placeholder="Username" value="alexdoe" />
-																		</div>
-																	</div>
-
-																	<div class="space-4"></div>
-
-																	<div class="form-group">
-																		<label class="col-sm-4 control-label no-padding-right" for="form-field-first">Name</label>
-
-																		<div class="col-sm-8">
-																			<input class="input-small" type="text" id="form-field-first" placeholder="First Name" value="Alex" />
-																			<input class="input-small" type="text" id="form-field-last" placeholder="Last Name" value="Doe" />
-																		</div>
-																	</div>
-																</div>
-															</div>
-
-															<hr />
-															<div class="form-group">
-																<label class="col-sm-3 control-label no-padding-right" for="form-field-date">Birth Date</label>
-
-																<div class="col-sm-9">
-																	<div class="input-medium">
-																		<div class="input-group">
-																			<input class="input-medium date-picker" id="form-field-date" type="text" data-date-format="dd-mm-yyyy" placeholder="dd-mm-yyyy" />
-																			<span class="input-group-addon">
-																				<i class="ace-icon fa fa-calendar"></i>
-																			</span>
-																		</div>
-																	</div>
-																</div>
-															</div>
-
-															<div class="space-4"></div>
-
-															<div class="form-group">
-																<label class="col-sm-3 control-label no-padding-right">Gender</label>
-
-																<div class="col-sm-9">
-																	<label class="inline">
-																		<input name="form-field-radio" type="radio" class="ace" />
-																		<span class="lbl middle"> Male</span>
-																	</label>
-
-																	&nbsp; &nbsp; &nbsp;
-																	<label class="inline">
-																		<input name="form-field-radio" type="radio" class="ace" />
-																		<span class="lbl middle"> Female</span>
-																	</label>
-																</div>
-															</div>
-
-															<div class="space-4"></div>
-
-															<div class="form-group">
-																<label class="col-sm-3 control-label no-padding-right" for="form-field-comment">Comment</label>
-
-																<div class="col-sm-9">
-																	<textarea id="form-field-comment"></textarea>
-																</div>
-															</div>
-
-															<div class="space"></div>
-															<h4 class="header blue bolder smaller">Contact</h4>
-
-															<div class="form-group">
-																<label class="col-sm-3 control-label no-padding-right" for="form-field-email">Email</label>
-
-																<div class="col-sm-9">
-																	<span class="input-icon input-icon-right">
-																		<input type="email" id="form-field-email" value="alexdoe@gmail.com" />
-																		<i class="ace-icon fa fa-envelope"></i>
-																	</span>
-																</div>
-															</div>
-
-															<div class="space-4"></div>
-
-															<div class="form-group">
-																<label class="col-sm-3 control-label no-padding-right" for="form-field-website">Website</label>
-
-																<div class="col-sm-9">
-																	<span class="input-icon input-icon-right">
-																		<input type="url" id="form-field-website" value="http://www.alexdoe.com/" />
-																		<i class="ace-icon fa fa-globe"></i>
-																	</span>
-																</div>
-															</div>
-
-															<div class="space-4"></div>
-
-															<div class="form-group">
-																<label class="col-sm-3 control-label no-padding-right" for="form-field-phone">Phone</label>
-
-																<div class="col-sm-9">
-																	<span class="input-icon input-icon-right">
-																		<input class="input-medium input-mask-phone" type="text" id="form-field-phone" />
-																		<i class="ace-icon fa fa-phone fa-flip-horizontal"></i>
-																	</span>
-																</div>
-															</div>
-
-															<div class="space"></div>
-															<h4 class="header blue bolder smaller">Social</h4>
-
-															<div class="form-group">
-																<label class="col-sm-3 control-label no-padding-right" for="form-field-facebook">Facebook</label>
-
-																<div class="col-sm-9">
-																	<span class="input-icon">
-																		<input type="text" value="facebook_alexdoe" id="form-field-facebook" />
-																		<i class="ace-icon fa fa-facebook blue"></i>
-																	</span>
-																</div>
-															</div>
-
-															<div class="space-4"></div>
-
-															<div class="form-group">
-																<label class="col-sm-3 control-label no-padding-right" for="form-field-twitter">Twitter</label>
-
-																<div class="col-sm-9">
-																	<span class="input-icon">
-																		<input type="text" value="twitter_alexdoe" id="form-field-twitter" />
-																		<i class="ace-icon fa fa-twitter light-blue"></i>
-																	</span>
-																</div>
-															</div>
-
-															<div class="space-4"></div>
-
-															<div class="form-group">
-																<label class="col-sm-3 control-label no-padding-right" for="form-field-gplus">Google+</label>
-
-																<div class="col-sm-9">
-																	<span class="input-icon">
-																		<input type="text" value="google_alexdoe" id="form-field-gplus" />
-																		<i class="ace-icon fa fa-google-plus red"></i>
-																	</span>
-																</div>
-															</div>
-														</div>
-
-														<div id="edit-settings" class="tab-pane">
-															<div class="space-10"></div>
-
-															<div>
-																<label class="inline">
-																	<input type="checkbox" name="form-field-checkbox" class="ace" />
-																	<span class="lbl"> Make my profile public</span>
-																</label>
-															</div>
-
-															<div class="space-8"></div>
-
-															<div>
-																<label class="inline">
-																	<input type="checkbox" name="form-field-checkbox" class="ace" />
-																	<span class="lbl"> Email me new updates</span>
-																</label>
-															</div>
-
-															<div class="space-8"></div>
-
-															<div>
-																<label>
-																	<input type="checkbox" name="form-field-checkbox" class="ace" />
-																	<span class="lbl"> Keep a history of my conversations</span>
-																</label>
-
-																<label>
-																	<span class="space-2 block"></span>
-
-																	for
-																	<input type="text" class="input-mini" maxlength="3" />
-																	days
-																</label>
-															</div>
-														</div>
-
-														<div id="edit-password" class="tab-pane">
-															<div class="space-10"></div>
-
-															<div class="form-group">
-																<label class="col-sm-3 control-label no-padding-right" for="form-field-pass1">New Password</label>
-
-																<div class="col-sm-9">
-																	<input type="password" id="form-field-pass1" />
-																</div>
-															</div>
-
-															<div class="space-4"></div>
-
-															<div class="form-group">
-																<label class="col-sm-3 control-label no-padding-right" for="form-field-pass2">Confirm Password</label>
-
-																<div class="col-sm-9">
-																	<input type="password" id="form-field-pass2" />
-																</div>
-															</div>
-														</div>
-													</div>
-												</div>
-
-												<div class="clearfix form-actions">
-													<div class="col-md-offset-3 col-md-9">
-														<button class="btn btn-info" type="button">
-															<i class="ace-icon fa fa-check bigger-110"></i>
-															Save
-														</button>
-
-														&nbsp; &nbsp;
-														<button class="btn" type="reset">
-															<i class="ace-icon fa fa-undo bigger-110"></i>
-															Reset
-														</button>
-													</div>
-												</div>
-											</form>
-										</div><!-- /.span -->
-									</div><!-- /.user-profile -->
-								</div>
+									 
+							
+								
 
 								<!-- PAGE CONTENT ENDS -->
 							</div><!-- /.col -->
@@ -2859,23 +1963,15 @@ document.addEventListener('DOMContentLoaded', function() {
 				<div class="footer-inner">
 					<div class="footer-content">
 						<span class="bigger-120">
-							<span class="blue bolder">Ace</span>
-							Application &copy; 2013-2014
+							<span class="blue bolder">&copy; The Laguna Creamery Inc.</span>
+							All rights reserved.
+							Powered by IT Department 2024
 						</span>
-
 						&nbsp; &nbsp;
-						<span class="action-buttons">
-							<a href="#">
-								<i class="ace-icon fa fa-twitter-square light-blue bigger-150"></i>
-							</a>
-
-							<a href="#">
+						<span class="action-buttons">						
+							<a href="https://www.facebook.com/watch/?v=1434541407929503">
 								<i class="ace-icon fa fa-facebook-square text-primary bigger-150"></i>
-							</a>
-
-							<a href="#">
-								<i class="ace-icon fa fa-rss-square orange bigger-150"></i>
-							</a>
+							</a>			
 						</span>
 					</div>
 				</div>
@@ -3273,7 +2369,7 @@ document.addEventListener('DOMContentLoaded', function() {
 				});
 			
 				
-			
+				
 				//////////////////////////////
 				$('#profile-feed-1').ace_scroll({
 					height: '250px',
@@ -3397,3 +2493,1019 @@ document.addEventListener('DOMContentLoaded', function() {
 		</script>
 	</body>
 </html>
+
+<!-- Add this right before the closing </body> tag -->
+<script src="../assets/js/jquery-ui.min.js"></script>
+<link rel="stylesheet" href="../assets/css/jquery-ui.min.css" />
+
+<style>
+/* Custom styles for the mention autocomplete */
+.ui-autocomplete {
+    max-height: 200px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    z-index: 9999 !important;
+    border: 1px solid #ccc;
+    border-radius: 3px;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.ui-menu-item {
+    padding: 5px 10px;
+    cursor: pointer;
+}
+
+.ui-menu-item:hover {
+    background-color: #f5f5f5;
+}
+
+.ui-state-active, 
+.ui-widget-content .ui-state-active {
+    border: none;
+    background: #6fb3e0;
+    color: #fff;
+    margin: 0;
+}
+
+.mention-item {
+    display: flex;
+    align-items: center;
+    padding: 5px 0;
+}
+
+.mention-avatar {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    margin-right: 10px;
+}
+
+.mention-name {
+    font-weight: bold;
+}
+
+.mention-username {
+    color: #777;
+    margin-left: 5px;
+    font-size: 0.9em;
+}
+.modern-modal .modal-content {
+    border: none;
+    border-radius: 12px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+    background: #fff;
+}
+
+.modern-modal .modal-header {
+    border-bottom: none;
+    padding: 20px 25px;
+    position: relative;
+}
+
+.modern-modal .modal-title {
+    font-size: 1.5rem;
+    font-weight: 600;
+    color: #2c3e50;
+}
+
+.modern-modal .close {
+    position: absolute;
+    right: 20px;
+    top: 20px;
+    width: 32px;
+    height: 32px;
+    background: #f8f9fa;
+    border-radius: 50%;
+    opacity: 1;
+    transition: all 0.3s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1;
+}
+
+.modern-modal .close:hover {
+    background: #e9ecef;
+    transform: rotate(90deg);
+}
+
+.modern-modal .modal-body {
+    padding: 0;
+}
+
+.modern-modal .image-container {
+    position: relative;
+    background: #f8f9fa;
+    border-radius: 8px;
+    overflow: hidden;
+    margin: 15px;
+}
+
+.modern-modal #zoomedImage {
+    transition: transform 0.3s ease;
+    object-fit: contain;
+}
+
+.modern-modal .user-info-panel {
+    padding: 25px;
+    background: #fff;
+    border-radius: 12px;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+    margin: 15px;
+}
+
+.modern-modal .user-info-panel h4 {
+    font-size: 1.8rem;
+    font-weight: 700;
+    color: #2c3e50;
+    margin-bottom: 20px;
+    line-height: 1.3;
+}
+
+.modern-modal .user-info-item {
+    margin-bottom: 15px;
+    padding-bottom: 15px;
+    border-bottom: 1px solid #eee;
+}
+
+.modern-modal .user-info-item:last-child {
+    border-bottom: none;
+    margin-bottom: 0;
+    padding-bottom: 0;
+}
+
+.modern-modal .user-info-label {
+    font-size: 0.9rem;
+    color: #6c757d;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 5px;
+}
+
+.modern-modal .user-info-value {
+    font-size: 1.1rem;
+    color: #2c3e50;
+    font-weight: 500;
+}
+
+/* Animation for modal */
+.modal.fade .modal-dialog {
+    transform: scale(0.8);
+    transition: transform 0.3s ease-out;
+}
+
+.modal.show .modal-dialog {
+    transform: scale(1);
+}
+
+.modern-modal .user-info-panel h1 {
+    font-size: 2.2rem;
+    font-weight: 700;
+    color: #2c3e50;
+    margin-bottom: 20px;
+    line-height: 1.3;
+}
+
+.modern-modal .user-info-item {
+    margin-bottom: 20px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid #eee;
+}
+
+.modern-modal .user-info-item:last-child {
+    border-bottom: none;
+    margin-bottom: 0;
+    padding-bottom: 0;
+}
+
+.modern-modal .user-info-label {
+    font-size: 1rem;
+    color: #6c757d;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 8px;
+    font-weight: 500;
+}
+
+.modern-modal .user-info-value {
+    font-size: 1.8rem;  /* H2-like size */
+    color: #2c3e50;
+    font-weight: 600;
+    line-height: 1.3;
+    margin: 0;
+}
+
+/* Animation for modal */
+.modal.fade .modal-dialog {
+    transform: scale(0.8);
+    transition: transform 0.3s ease-out;
+}
+
+.modal.show .modal-dialog {
+    transform: scale(1);
+}
+
+/* Add these styles */
+.mention-highlight {
+    background-color: #e8f4f8;
+    color: #0366d6;
+    padding: 2px 4px;
+    border-radius: 4px;
+    font-weight: 500;
+    display: inline-block;
+    margin: 0 2px;
+}
+
+.mention-highlight:hover {
+    background-color: #cce5ff;
+    text-decoration: none;
+    color: #0056b3;
+}
+
+.profile-info-row {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+}
+
+.profile-info-name {
+    flex: 0 0 150px; /* Fixed width for labels */
+    padding: 8px;
+}
+
+.profile-info-value {
+    flex: 1;
+    min-width: 200px; /* Minimum width before wrapping */
+    padding: 8px;
+}
+
+.description-text {
+    display: block;
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+    max-width: 100%;
+}
+
+/* Handle links within description */
+.description-text a {
+    word-break: break-all;
+    max-width: 100%;
+    display: inline-block;
+}
+
+
+
+/* Status-specific styles */
+.status-new.active {
+    background-color: #d1ecf1 !important;
+    color: #0c5460 !important;
+}
+
+.status-rejected.active {
+    background-color: #f8d7da !important;
+    color: #721c24 !important;
+}
+
+.status-inprog.active {
+    background-color: #fff3cd !important;
+    color: #856404 !important;
+}
+
+.status-pending.active {
+    background-color: #e2e3e5 !important;
+    color: #383d41 !important;
+}
+
+.status-cancelled.active {
+    background-color: #f5c6cb !important;
+    color: #721c24 !important;
+}
+
+.status-done.active {
+    background-color: #d4edda !important;
+    color: #155724 !important;
+}
+
+.status-pastdue.active {
+    background-color: #dc3545 !important;
+    color: #fff !important;
+}
+
+.status-badge {
+    font-size: 14px;
+}
+
+.priority-badge {
+    font-size: 14px;
+}
+
+</style>
+
+
+
+<!-- /* Modern Modal Styles */ -->
+
+
+<div id="imageZoomModal" class="modal fade modern-modal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-md">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title">Profile Details</h4>
+                <button type="button" class="close" data-dismiss="modal" aria-hidden="true">×</button>
+            </div>
+            <div class="modal-body">
+                <div class="row">
+                    <div class="col-md-5">
+                        <div class="image-container">
+                            <img id="zoomedImage" src="" alt="Zoomed Image" style="max-width: 100%; max-height: 60vh;">
+                        </div>
+                    </div>
+                    <div class="col-md-7">
+                        <div class="user-info-panel">
+                            <h1 id="userFullName"></h1>
+                            <div class="user-info-item">
+                                <div class="user-info-label">Username</div>
+                                <div class="user-info-value" id="userName"></div>
+                            </div>
+                            <div class="user-info-item">
+                                <div class="user-info-label">Email Address</div>
+                                <div class="user-info-value" id="userEmail"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+
+<script>
+	$(document).ready(function() {
+		// Initialize mention autocomplete
+		initMentionAutocomplete();
+		
+		function initMentionAutocomplete() {
+			var textarea = $('textarea[name="message"]');
+			
+			textarea.on('keyup', function(e) {
+				var text = $(this).val();
+				var lastAtPos = text.lastIndexOf('@');
+				
+				// Only trigger if we have an @ symbol
+				if (lastAtPos >= 0) {
+					var query = text.substring(lastAtPos + 1);
+					
+					// Check if we're in the middle of a word
+					var endOfQuery = query.search(/\s/);
+					if (endOfQuery >= 0) {
+						query = query.substring(0, endOfQuery);
+					}
+					
+					// Only search if we have at least 1 character after @
+					if (query.length >= 0) { // Changed from > 0 to >= 0 to show all users when @ is typed
+						fetchUserSuggestions(query);
+					}
+				}
+			});
+		}
+		
+		function fetchUserSuggestions(query) {
+			$.ajax({
+				url: 'get_users.php',
+				method: 'GET',
+				data: { query: query },
+				dataType: 'json',
+				success: function(data) {
+					if (data && Array.isArray(data) && data.length > 0) {
+						showUserSuggestions(data);
+					} else if (data && data.error) {
+						console.error('Server returned error:', data.error);
+					} else {
+						console.log("No users found matching the query");
+					}
+				},
+				error: function(xhr, status, error) {
+					console.error('Error fetching user suggestions:', error);
+					// Try to parse response text if possible
+					try {
+						var response = JSON.parse(xhr.responseText);
+						if (response && response.error) {
+							console.error('Server error details:', response.error);
+						}
+					} catch (e) {
+						console.error('Invalid JSON response:', xhr.responseText.substring(0, 100) + '...');
+					}
+				}
+			});
+		}
+		
+		function showUserSuggestions(users) {
+			var textarea = $('textarea[name="message"]');
+			
+			// Destroy previous autocomplete if exists
+			if (textarea.autocomplete("instance")) {
+				textarea.autocomplete("destroy");
+			}
+			
+			textarea.autocomplete({
+				source: users,
+				minLength: 0, // Show all options even with empty search
+				position: { my: "left bottom", at: "left top" },
+				focus: function(event, ui) {
+					return false; // Prevent value inserted on focus
+				},
+				select: function(event, ui) {
+					var text = textarea.val();
+					var lastAtPos = text.lastIndexOf('@');
+					
+					// Replace the @query with the selected username - preserve original case
+					var newText = text.substring(0, lastAtPos) + '@' + ui.item.username + ' ' + text.substring(lastAtPos + ui.item.value.length + 1);
+					textarea.val(newText);
+					
+					// Close the autocomplete dropdown
+					textarea.autocomplete("close");
+					
+					return false;
+				}
+			}).data("ui-autocomplete")._renderItem = function(ul, item) {
+				// Custom rendering of the suggestion items
+				return $("<li>")
+					.append("<div class='mention-item'>" +
+						"<img src='" + (item.avatar || "../assets/images/avatars/user.png") + "' class='mention-avatar' />" +
+						"<div>" +
+						"<span class='mention-name'>" + item.name + "</span>" +
+						"<span class='mention-username'>@" + item.username + "</span>" +
+						"</div>" +
+						"</div>")
+					.appendTo(ul);
+			};
+			
+			// Trigger the autocomplete
+			textarea.autocomplete("search", "");
+		}
+	});
+</script>
+
+<?php
+// Modern PHP modal template with Bootstrap compatibility
+?>
+
+<script>
+	function previewImage(imgElement, firstname, lastname, username, email) {
+    const modal = $('#imageZoomModal');
+    const modalImg = $('#zoomedImage');
+    
+    // Set the source of the modal image to the clicked image's source
+    modalImg.attr('src', imgElement.src);
+    
+    // Update user information with fade effect
+    if (firstname && lastname) {
+        $('#userFullName').fadeOut(200, function() {
+            $(this).text(firstname + ' ' + lastname).fadeIn(200);
+        });
+    } else {
+        $('#userFullName').fadeOut(200, function() {
+            $(this).text('').fadeIn(200);
+        });
+    }
+    
+    if (username) {
+        $('#userName').fadeOut(200, function() {
+            $(this).text(username).fadeIn(200);
+        });
+    } else {
+        $('#userName').fadeOut(200, function() {
+            $(this).text('N/A').fadeIn(200);
+        });
+    }
+    
+    if (email) {
+        $('#userEmail').fadeOut(200, function() {
+            $(this).text(email).fadeIn(200);
+        });
+    } else {
+        $('#userEmail').fadeOut(200, function() {
+            $(this).text('N/A').fadeIn(200);
+        });
+    }
+    
+    // Show the modal with animation
+    modal.modal('show');
+}
+
+// Add zoom effect on hover for the modal image
+	$(document).ready(function() {
+		$('#zoomedImage').hover(
+			function() { $(this).css('transform', 'scale(1.05)'); },
+			function() { $(this).css('transform', 'scale(1)'); }
+		);
+	});
+</script>
+<!-- Image Preview Modal -->
+ <div class="modal fade" id="imageZoomModal" tabindex="-1" aria-labelledby="imageZoomModalLabel" aria-hidden="true">
+   <div class="modal-dialog modal-lg">
+     <div class="modal-content">
+       <div class="modal-header">
+         <!-- Support both Bootstrap 4 and 5 close buttons -->
+         <h5 class="modal-title" id="imageZoomModalLabel">User Information</h5>
+         <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+           <span aria-hidden="true">&times;</span>
+         </button>
+       </div>
+       <div class="modal-body">
+         <div class="row">
+           <div class="col-md-8 text-center">
+             <img id="zoomedImage" src="" alt="Zoomed Image" class="img-fluid">
+           </div>
+           <div class="col-md-4">
+             <div class="user-info-panel p-3 bg-light rounded">
+               <h4 id="userFullName" class="text-primary mb-3"></h4>
+               <p><strong>Username:</strong> <span id="userName"></span></p>
+               <p class="mb-0"><strong>Email:</strong> <span id="userEmail"></span></p>
+             </div>
+           </div>
+         </div>
+       </div>
+     </div>
+   </div>
+ </div>
+
+ <!-- JavaScript for handling comments and image preview -->
+ <script>
+// document.addEventListener('DOMContentLoaded', () => {
+//   /**
+//    * Builds HTML for comments with modern ES6+ syntax
+//    * @param {Array} comments - Array of comment objects
+//    * @param {Number} level - Indentation level for nested comments
+//    * @param {Number} showCount - Number of comments to show initially
+//    * @return {String} HTML string for comments
+//    */
+//   const buildCommentHtml = (comments, level = 0, showCount = 5) => {
+//     const imageExtensions = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'];
+    
+//     return comments
+//       .filter(comment => comment.type !== 'file')
+//       .map((comment, index) => {
+//         const lazyClass = index >= showCount ? 'lazy-comment hidden' : '';
+        
+//         // Build HTML for attached files
+//         let fileHtml = '';
+//         if (comment.files?.length) {
+//           fileHtml = `<div class="attached-files mt-2">`;
+          
+//           comment.files.forEach(filePath => {
+//             const fileName = filePath.split('/').pop();
+//             const fileExtension = fileName.split('.').pop().toLowerCase();
+            
+//             if (imageExtensions.includes(fileExtension)) {
+//               fileHtml += `
+//                 <div class="d-inline-block me-2 mb-2">
+//                   <img 
+//                     src="${index < showCount ? filePath : '#'}" 
+//                     data-src="${filePath}"
+//                     alt="Attached Image" 
+//                     class="img-thumbnail ${lazyClass}"
+//                     style="max-width: 150px; max-height: 150px; cursor: pointer;"
+//                     onclick="previewImage(this)">
+//                 </div>
+//               `;
+//             } else {
+//               fileHtml += `
+//                 <a href="${filePath}" target="_blank" class="btn btn-sm btn-info ms-2">
+//                   <i class="bi bi-paperclip"></i>
+//                   ${fileName}
+//                 </a>`;
+//             }
+//           });
+//           fileHtml += '</div>';
+//         }
+
+//         // Build comment HTML with modern Bootstrap classes
+//         let html = `
+//           <div class="profile-activity clearfix position-relative" style="margin-left: ${level * 40}px;">
+//             <div class="position-relative">
+//               <img 
+//                 class="float-start rounded-circle"
+//                 alt="${comment.username}'s avatar" 
+//                 src="${index < showCount ? comment.photo : '#'}" 
+//                 data-src="${comment.photo}"
+//                 data-firstname="${comment.firstname || ''}"
+//                 data-lastname="${comment.lastname || ''}"
+//                 data-username="${comment.username}"
+//                 data-email="${comment.email || ''}"
+//                 style="width: 36px; height: 36px; object-fit: cover; cursor: pointer;"
+//                 onclick="previewImage(this, '${comment.firstname || ''}', '${comment.lastname || ''}', '${comment.username}', '${comment.email || ''}')" />
+              
+//               <div class="ms-5">
+//                 <div class="d-flex align-items-baseline gap-2 mb-1">
+//                   <a class="user fw-bold text-decoration-none" href="#">${comment.username}</a>
+//                   <div class="comment-text fs-6 text-secondary">
+//                     ${comment.message}
+//                   </div>
+//                 </div>
+//                 ${fileHtml}
+//                 <div class="time small text-muted mt-1">
+//                   <i class="bi bi-clock"></i>
+//                   ${comment.time}
+//                   ${comment.parent_id ? '<span class="reply-indicator ms-2 text-secondary small">Replied</span>' : ''}
+//                   <button type="button" class="reply-btn btn btn-link btn-sm p-0 ms-2 text-muted" 
+//                           data-comment-id="${comment.id}">
+//                     <i class="bi bi-reply small"></i>
+//                   </button>
+//                 </div>
+//               </div>
+//             </div>
+//           </div>
+//         `;
+        
+//         // Add replies recursively
+//         if (comment.replies?.length) {
+//           const sortedReplies = [...comment.replies].sort((a, b) => 
+//             new Date(b.datetimecreated) - new Date(a.datetimecreated)
+//           );
+//           html += buildCommentHtml(sortedReplies, level + 1);
+//         }
+        
+//         return html;
+//       }).join('');
+//   };
+
+//   /**
+//    * Detect which version of Bootstrap is available (if any)
+//    * @returns {string} 'bootstrap5', 'bootstrap4', or 'none'
+//    */
+//   const detectBootstrapVersion = () => {
+//     if (typeof bootstrap !== 'undefined' && typeof bootstrap.Modal === 'function') {
+//       return 'bootstrap5';
+//     } else if (typeof $ !== 'undefined' && typeof $.fn.modal === 'function') {
+//       return 'bootstrap4';
+//     }
+//     return 'none';
+//   };
+
+//   /**
+//    * Shows the modal using the appropriate method based on available libraries
+//    * @param {HTMLElement} modalElement - The modal DOM element
+//    */
+//   const showModal = (modalElement) => {
+//     const bootstrapVersion = detectBootstrapVersion();
+    
+//     if (bootstrapVersion === 'bootstrap5') {
+//       // Bootstrap 5
+//       const bsModal = new bootstrap.Modal(modalElement);
+//       bsModal.show();
+//     } else if (bootstrapVersion === 'bootstrap4') {
+//       // Bootstrap 4
+//       $(modalElement).modal('show');
+//     } else {
+//       // Fallback for no Bootstrap - simple display toggle
+//       modalElement.style.display = 'block';
+//       modalElement.classList.add('show');
+//       document.body.classList.add('modal-open');
+      
+//       // Create backdrop if it doesn't exist
+//       let backdrop = document.querySelector('.modal-backdrop');
+//       if (!backdrop) {
+//         backdrop = document.createElement('div');
+//         backdrop.classList.add('modal-backdrop', 'fade', 'show');
+//         document.body.appendChild(backdrop);
+//       }
+      
+//       // Add close handlers
+//       const closeButtons = modalElement.querySelectorAll('[data-dismiss="modal"]');
+//       closeButtons.forEach(button => {
+//         button.addEventListener('click', () => {
+//           modalElement.style.display = 'none';
+//           modalElement.classList.remove('show');
+//           document.body.classList.remove('modal-open');
+          
+//           if (backdrop) {
+//             backdrop.remove();
+//           }
+//         });
+//       });
+//     }
+//   };
+
+//   /**
+//    * Previews an image in the modal
+//    * @param {HTMLElement} imgElement - The image element that was clicked
+//    * @param {String} firstname - User's first name
+//    * @param {String} lastname - User's last name
+//    * @param {String} username - Username
+//    * @param {String} email - User's email
+//    */
+//   window.previewImage = (imgElement, firstname = null, lastname = null, username = null, email = null) => {
+//     const modal = document.getElementById('imageZoomModal');
+//     const modalImg = document.getElementById('zoomedImage');
+//     const userFullName = document.getElementById('userFullName');
+//     const userNameElement = document.getElementById('userName');
+//     const userEmailElement = document.getElementById('userEmail');
+//     const userInfoPanel = document.querySelector('.user-info-panel');
+    
+//     // Set modal image
+//     modalImg.src = imgElement.src;
+//     modalImg.alt = `${firstname || ''} ${lastname || ''}'s avatar`;
+    
+//     // Update user information
+//     userFullName.textContent = firstname && lastname ? `${firstname} ${lastname}` : '';
+//     userNameElement.textContent = username || 'N/A';
+//     userEmailElement.textContent = email || 'N/A';
+    
+//     // Show modal using the appropriate method
+//     showModal(modal);
+//   };
+
+//   // Setup event delegation for dynamically loaded elements
+//   document.body.addEventListener('click', event => {
+//     const target = event.target;
+    
+//     // Handle replies
+//     if (target.closest('.reply-btn')) {
+//       const commentId = target.closest('.reply-btn').dataset.commentId;
+//       // Implement reply functionality
+//       console.log('Reply to comment:', commentId);
+//       event.preventDefault();
+//     }
+//   });
+
+//   // Implement lazy loading for images
+//   if ('IntersectionObserver' in window) {
+//     const lazyImageObserver = new IntersectionObserver((entries, observer) => {
+//       entries.forEach(entry => {
+//         if (entry.isIntersecting) {
+//           const lazyImage = entry.target;
+//           lazyImage.src = lazyImage.dataset.src;
+//           lazyImage.classList.remove('hidden');
+//           observer.unobserve(lazyImage);
+//         }
+//       });
+//     });
+
+//     document.querySelectorAll('img[data-src]').forEach(img => {
+//       if (img.classList.contains('lazy-comment')) {
+//         lazyImageObserver.observe(img);
+//       }
+//     });
+//   } else {
+//     // Fallback for browsers without IntersectionObserver
+//     const lazyImages = document.querySelectorAll('img[data-src]');
+//     lazyImages.forEach(img => {
+//       if (img.classList.contains('lazy-comment')) {
+//         img.src = img.dataset.src;
+//         img.classList.remove('hidden');
+//       }
+//     });
+//   }
+// });
+// </script>
+
+<script>
+// Global function for handling user profile clicks
+window.showUserProfile = function(username) {
+    $.ajax({
+        url: 'get_user_info.php',
+        method: 'GET',
+        data: { username: username },
+        dataType: 'json',
+        success: function(userData) {
+            if (userData && userData.username) {
+                const imgElement = {
+                    src: userData.photo || '../assets/images/avatars/user.png'
+                };
+                previewImage(
+                    imgElement,
+                    userData.firstname,
+                    userData.lastname,
+                    userData.username,
+                    userData.email
+                );
+            } else {
+                console.error('User data not found');
+            }
+        },
+        error: function(xhr, status, error) {
+            console.error('Error fetching user data:', error);
+        }
+    });
+};
+
+</script>
+
+<script>
+function copyTicketID(button) {
+    const ticketID = document.getElementById('ticketID').innerText;
+    
+    navigator.clipboard.writeText(ticketID)
+        .then(() => {
+            const notification = document.createElement('div');
+            notification.textContent = 'SRN Copied!';
+            notification.style.position = 'absolute';
+            notification.style.padding = '5px 10px';
+            notification.style.backgroundColor = '#4CAF50';
+            notification.style.color = 'white';
+            notification.style.borderRadius = '3px';
+            notification.style.zIndex = '9999';
+            notification.style.boxShadow = '0 2px 5px rgba(0,0,0,0.2)';
+            notification.style.fontSize = '12px';
+            
+            // Position next to the button
+            const buttonRect = button.getBoundingClientRect();
+            const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+            const scrollLeft = window.pageXOffset || document.documentElement.scrollLeft;
+            
+            notification.style.top = (buttonRect.top + scrollTop - 5) + 'px';
+            notification.style.left = (buttonRect.right + scrollLeft + 5) + 'px';
+            
+            document.body.appendChild(notification);
+            
+            setTimeout(() => {
+                document.body.removeChild(notification);
+            }, 2000);
+        })
+        .catch(err => {
+            console.error('Could not copy text: ', err);
+        });
+}
+
+function copyTicketLink(button) {
+    const urlParams = new URLSearchParams(window.location.search);
+    const taskId = urlParams.get('taskId');
+    
+    const ticketLink = 'https://force.carmensbest.com.ph/it-ticket/projectmanagement/threadPage.php?taskId=' + encodeURIComponent(taskId);
+    
+    navigator.clipboard.writeText(ticketLink)
+        .then(() => {
+            const notification = document.createElement('div');
+            notification.textContent = 'Thread Link Copied!';
+            notification.style.position = 'absolute';
+            notification.style.padding = '5px 10px';
+            notification.style.backgroundColor = '#4CAF50';
+            notification.style.color = 'white';
+            notification.style.borderRadius = '3px';
+            notification.style.zIndex = '9999';
+            notification.style.boxShadow = '0 2px 5px rgba(0,0,0,0.2)';
+            notification.style.fontSize = '12px';
+            
+            // Position next to the button
+            const buttonRect = button.getBoundingClientRect();
+            const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+            const scrollLeft = window.pageXOffset || document.documentElement.scrollLeft;
+            
+            notification.style.top = (buttonRect.top + scrollTop - 5) + 'px';
+            notification.style.left = (buttonRect.right + scrollLeft + 5) + 'px';
+            
+            document.body.appendChild(notification);
+            
+            setTimeout(() => {
+                document.body.removeChild(notification);
+            }, 2000);
+        })
+        .catch(err => {
+            console.error('Failed to copy link: ', err);
+        });
+}
+</script>
+
+
+
+<style>
+.profile-info-value .description-text {
+    display: block;
+    font-size: 14px;
+    line-height: 1.6;
+    color: #555;
+}
+
+.profile-info-value .description-text p {
+    margin: 0;
+    padding: 0;
+}
+
+.profile-info-value .description-text p + p {
+    margin-top: 16px; /* Space between paragraphs */
+}
+
+.profile-info-value .description-text br {
+    line-height: 1.8; /* Spacing for single line breaks */
+}
+
+/* Style for links in description */
+.profile-info-value .description-text a {
+    color: #2a6496;
+    text-decoration: none;
+}
+
+.profile-info-value .description-text a:hover {
+    text-decoration: underline;
+}
+</style>
+
+<style>
+.profile-info-value .description-container {
+    max-height: 250px;
+    overflow-y: auto;
+    padding-right: 10px;
+    border: 1px solid #e1e1e1;
+    border-radius: 4px;
+    background: #fff;
+}
+
+/* Custom scrollbar styling */
+.profile-info-value .description-container::-webkit-scrollbar {
+    width: 8px;
+}
+
+.profile-info-value .description-container::-webkit-scrollbar-track {
+    background: #f1f1f1;
+    border-radius: 4px;
+}
+
+.profile-info-value .description-container::-webkit-scrollbar-thumb {
+    background: #c1c1c1;
+    border-radius: 4px;
+}
+
+.profile-info-value .description-container::-webkit-scrollbar-thumb:hover {
+    background: #a1a1a1;
+}
+
+.profile-info-value .description-text {
+    display: block;
+    font-size: 14px;
+    line-height: 1.6;
+    color: #555;
+    padding: 12px;
+}
+
+.profile-info-value .description-text p {
+    margin: 0;
+    padding: 0;
+}
+
+.profile-info-value .description-text p + p {
+    margin-top: 16px;
+}
+
+.profile-info-value .description-text br {
+    line-height: 1.8;
+}
+
+.profile-info-value .description-text a {
+    color: #2a6496;
+    text-decoration: none;
+}
+
+.profile-info-value .description-text a:hover {
+    text-decoration: underline;
+}
+</style>
+
+<!-- Add this JavaScript at the bottom of your file -->
+<script>
+function copyDescription() {
+    const descriptionText = document.getElementById('description').innerText;
+    navigator.clipboard.writeText(descriptionText).then(() => {
+        // Optional: Show a brief success message
+        alert('Description copied to clipboard!');
+    }).catch(err => {
+        console.error('Failed to copy text: ', err);
+        alert('Failed to copy description');
+    });
+}
+</script>
+
+<style>
+.status-section,
+.priority-section {
+    margin-bottom: 1rem;
+}
+
+.info-label {
+    font-weight: 500;
+    margin-bottom: 0.5rem;
+}
+
+.status-badge,
+.priority-badge {
+    display: inline-block;
+    padding: 0.25rem 0.75rem;
+    border-radius: 4px;
+    font-size: 0.875rem;
+}
+
+.priority-badge {
+    color: white;
+}
+
+/* Status colors */
+.status-new { background-color: #e9ecef; }
+.status-rejected { background-color: #dc3545; color: white; }
+.status-inprog { background-color: #007bff; color: white; }
+.status-pending { background-color: #ffc107; }
+.status-cancelled { background-color: #6c757d; color: white; }
+.status-done { background-color: #28a745; color: white; }
+.status-pastdue { background-color: #dc3545; color: white; }
+</style>

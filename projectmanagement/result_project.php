@@ -79,13 +79,15 @@ $rest="";
 						<tr>
 							<th></th>
 							<th>Project Name</th>
-							<th>Client Owner</th>
-							<th>Project Manager</th>
-							<th>DateStart</th>
-							<th>Expected </br>End Date</th>
-							<th>Tasks</th>
+							<th>Category</th>
+							<!-- <th>Project Manager</th> -->
+							<!-- <th>DateStart</th>
+							<th>Expected </br>End Date</th> -->
+							<th>Total Tasks</th>
+							<th>Closed</th>
+							<th>Open</th>
 							<th>Percent</th>
-							<th>Status</th>
+							<!-- <th>Status</th> -->
 						</tr>
 					</thead>
 					<tbody>
@@ -115,7 +117,7 @@ $rest="";
 									}	
 											
 								$myquery3 = "SELECT COUNT(statusid) AS countall
-											FROM pm_projecttasktb WHERE projectid = '$projectId' AND statusid != '5'";
+											FROM pm_projecttasktb WHERE projectid = '$projectId' ";
 								$myresult3 = mysqli_query($conn, $myquery3);
 									while($row3 = mysqli_fetch_assoc($myresult3)){
 										$projectCounterAll = $row3['countall'];
@@ -125,17 +127,28 @@ $rest="";
 								}else{
 									$percentdone = number_format((($projectCounter/$projectCounterAll)*100),2);
 								}
+
+								$myquery4 = "SELECT COUNT(statusid) AS countall
+											FROM pm_projecttasktb WHERE projectid = '$projectId' AND statusid IN ('1','3','4')  ";
+								$myresult4 = mysqli_query($conn, $myquery4);
+									while($row4 = mysqli_fetch_assoc($myresult4)){
+									$totalOngoing = $row4['countall'];
+								}
+
+
 					?>
 						<tr>
 							<td><?php echo $counter;?></td>
 							<td><?php echo $row['projectname'];?></td>
 							<td><?php echo $row['clientname'];?></td>
-							<td><?php echo $row['user_firstname']." ".$row['user_lastname'];?></td>
-							<td><?php echo $row['projectstartdate'];?></td>
-							<td><?php echo $row['projectenddate'];?></td>
+							<!-- <td><?php echo $row['user_firstname']." ".$row['user_lastname'];?></td> -->
+							<!-- <td><?php echo $row['projectstartdate'];?></td>
+							<td><?php echo $row['projectenddate'];?></td> -->
 							<td><?php echo $projectCounterAll;?></td>
+							<td><?php echo $projectCounterAll-$totalOngoing;?></td>
+							<td><?php echo $totalOngoing;?></td>
 							<td><?php echo $percentdone."%";?></td>
-							<td><?php echo $row['statusname'];?></td>
+							<!-- <td><?php echo $row['statusname'];?></td> -->
 						</tr>
 					</tbody>
 					<?php

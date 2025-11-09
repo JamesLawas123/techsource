@@ -32,8 +32,8 @@
                 </div>
 				<br/>
                 <div class="error-actions">
-                    <a href="login.php" class="btn btn-primary btn-lg"><span class="glyphicon glyphicon-home"></span>
-                        Take Me Home </a>&nbsp;<a href="mailto:techsource-itsolutions@gmail.com?Subject=Error%20404" target="_top" class="btn btn-default btn-lg"><span class="glyphicon glyphicon-envelope"></span> Contact Support </a>
+                    <a href="../../" class="btn btn-primary btn-lg"><span class="glyphicon glyphicon-home"></span>
+                        Take Me Home </a>&nbsp;<a href="" target="_top" class="btn btn-default btn-lg"><span class="glyphicon glyphicon-envelope"></span> Contact Support </a>
                 </div>
             </div>
         </div>

@@ -4,14 +4,16 @@ $moduleid=1;
 $conn = connectionDB();
 // echo "usergroupid:".$usergroupid;
 $rest = "";
-if($usergroupid == 4){
-	$query = "SELECT companyid FROM sys_usertb WHERE id = '$userid'";
-	$result = mysqli_query($conn, $query);
-	while($row = mysqli_fetch_assoc($result)){
-		$companyid=$row['companyid'];
-	}	
-	$rest.="WHERE clientid = '$companyid' AND statusid IN ('1','2','3','4','5','6')";
-}else{$rest = "";}
+//if($usergroupid == 4){
+//	$query = "SELECT companyid FROM sys_usertb WHERE id = '$userid'";
+//	$result = mysqli_query($conn, $query);
+//	while($row = mysqli_fetch_assoc($result)){
+//		$companyid=$row['companyid'];
+//	}	
+//	$rest.="WHERE clientid = '$companyid' AND statusid IN ('1','2','3','4','5','6')";
+//}else{
+$rest = "";
+//}
 
 ?>
 <!-- jQuery Tags Input -->
@@ -26,9 +28,9 @@ if($usergroupid == 4){
 				<button type="button" class="close" data-dismiss="modal" aria-hidden="true"><small>×</small></button>
 				<h4 class="header green lighter bigger">
 					<i class="ace-icon fa fa-users blue"></i>
-					New Ticket
+					File a Ticket
 				</h4>
-				<p> Enter your ticket details to begin: </p>
+				<!-- <p> Enter your ticket details to begin: </p> -->
 				<form id="ticketInfo">
 					<input type="hidden" class="form-control" id="ticketUserid" name="ticketUserid" value="<?php echo $userid;?>"/>
 					<fieldset>
@@ -97,8 +99,7 @@ if($usergroupid == 4){
 								<div class="form-group">
 									<label class="block clearfix">Subject
 										<span class="block input-icon input-icon-left">
-											<i class="ace-icon fa fa-user"></i>
-											<input class="form-control" placeholder="ticketSubject" id="ticketSubject" name="ticketSubject" />
+											<input class="form-control" placeholder="Enter Subject" id="ticketSubject" name="ticketSubject" />
 										</span>
 									</label>
 								</div>	
@@ -121,11 +122,11 @@ if($usergroupid == 4){
 										<div class="custom-file-input">
 											<input type="file" class="form-control" id="attachFile" name="attachFile[]" multiple 
 												accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt" style="display: none;">
-											<button class="btn btn-primary btn-sm upload-btn" type="button" onclick="document.getElementById('attachFile').click();">
-												<i class="fa fa-paperclip"></i> Add Files
+											<button class="btn btn-link btn-sm upload-btn" type="button" onclick="document.getElementById('attachFile').click();" title="Add files">
+												<i class="fa fa-upload"></i>
 											</button>
-											<button class="btn btn-default btn-sm float-right" type="button" id="clearFiles">
-												<i class="fa fa-times"></i> Clear
+											<button class="btn btn-link btn-sm clear-btn" type="button" id="clearFiles" title="Clear all files">
+												<i class="fa fa-times"></i>
 											</button>
 										</div>
 										<div id="fileNameDisplay" class="file-list">
@@ -145,14 +146,13 @@ if($usergroupid == 4){
 						<div class="clearfix">
 							<div id="flash5"></div>	
 							<div id="insert_search5"></div>	
-							<button type="button" class="width-25 pull-right btn btn-sm" id="resetTicketBtn" name="resetTicketBtn" data-dismiss="modal">
-								<i class="ace-icon fa fa-refresh"></i>
-								<span class="bigger-110">Close</span>
+							<button type="button" class="pull-right btn btn-sm btn-danger" id="resetTicketBtn" name="resetTicketBtn" data-dismiss="modal" style="width: 80px;">
+								<i class="ace-icon fa fa-trash"></i>
+								<span class="bigger-110"></span>
 							</button>
 
-							<button type="button" class="width-25 pull-right btn btn-sm btn-success" id="submitTicketBtn" name="submitTicketBtn">
-								<span class="bigger-110">Register</span>
-								<i class="ace-icon fa fa-arrow-right icon-on-right"></i>
+							<button type="button" class="width-25 pull-right btn btn-sm btn-primary" id="submitTicketBtn" name="submitTicketBtn">
+								<span class="bigger-110">Submit</span>
 							</button>
 						</div>
 					</fieldset>
@@ -232,10 +232,62 @@ if($usergroupid == 4){
 
 .upload-btn {
     margin-right: 8px;
+    border: none;
+    background: none;
+    color: #007bff;
+    padding: 4px 8px;
+    transition: color 0.2s ease;
+    font-size: 14px;
 }
 
-#clearFiles {
+.upload-btn:hover {
+    background: none;
+    border: none;
+    color: #0056b3;
+}
+
+.upload-btn:focus {
+    outline: none;
+    box-shadow: none;
+}
+
+.clear-btn {
     float: right;
+    color: #999;
+    border: none;
+    background: none;
+    padding: 4px 8px;
+    font-size: 14px;
+    transition: color 0.2s ease;
+}
+
+.clear-btn:hover {
+    color: #666;
+    background: none;
+    border: none;
+}
+
+.clear-btn:focus {
+    outline: none;
+    box-shadow: none;
+}
+.has-error .cke {
+    border: 1px solid #a94442 !important;
+    border-radius: 4px;
+}
+
+.has-error .cke_top {
+    border-bottom: 1px solid #a94442 !important;
+}
+
+#description-error {
+    display: block;
+    margin-top: 5px;
+    font-size: 12px;
+}
+
+#description-error i {
+    margin-right: 5px;
 }
 </style>
 

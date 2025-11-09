@@ -174,12 +174,12 @@
 			<div class="main-content">
 				<div class="row">
 					<div class="col-sm-10 col-sm-offset-1">
-						<div class="login-container">
+						<div class="login-container" style="margin-top: 100px;">
 							<div class="center">
 								<h1>
 									<i class="fa fa-bell red" aria-hidden="true"></i>
-									<!--<span class="red">Red</span>
-									<span class="white" id="id-text2">Bel IT Solutions</span>-->
+									<span class="red">TLCI</span>
+									<span class="white" id="id-text2">IT Department</span>
 								</h1>
 							</div>
 							<!-- Form --> 
@@ -192,13 +192,13 @@
 										</h3>
 									</div>
 									<div class="panel-body">
-										<form role="form" name="form_login">
+										<form role="form" name="form_login" onsubmit="return false;">
 											<fieldset>
 												<div class="form-group">
-													<input class="form-control" placeholder="Username" name="username" id="username" type="username" value="" autofocus onchange="hidediv()">
+													<input class="form-control" placeholder="Username" name="username" id="username" type="username" value="" autofocus onchange="hidediv()" onkeypress="handleKeyPress(event)">
 												</div>
 												<div class="form-group">
-													<input class="form-control" placeholder="Password" id="pswd" name="pswd" type="password" value="" onchange="hidediv()">
+													<input class="form-control" placeholder="Password" id="pswd" name="pswd" type="password" value="" onchange="hidediv()" onkeypress="handleKeyPress(event)">
 												</div>
 												<div class="checkbox" style="display: none">
 													<label>
@@ -214,6 +214,8 @@
 												<br>
 												<div class="text-center" style="margin-top: 15px;">
 													Don't have an account? <a href="register.php">Register here</a>
+<br>
+													<a href="forgot-password.php">Forgot Password?</a>
 												</div>
 												<p class="help-block">
 													<!--<a href="../hrportal/index.php" target="_self">
@@ -228,9 +230,12 @@
 													-->
 												</p>
 											</fieldset>
+
 										</form>
 									</div>
 								</div>
+								<!-- <button id="submitConcernBtn" type="button" class="btn btn-primary btn-primary btn-lg btn-block input-xs" onclick="window.location.href='https://force.carmensbest.com.ph/it-ticket/instantticket/modal_createticket.php'" value="Submit Concerns">Submit Concerns <i class="fa fa-arrow-right"></i></button> -->
+
 							</div>
 						</div>
 					</div><!-- /.col -->
@@ -245,6 +250,13 @@
 		<!-- SHAKE ANIMATION -->
 		<script src="assets/js/jquery.shake.js"></script>  
 		
-
+		<script>
+			function handleKeyPress(event) {
+				if (event.keyCode === 13) { // 13 is the Enter key
+					event.preventDefault();
+					processvalidate('session.php?username='+document.getElementById('username').value+'&pswd='+document.getElementById('pswd').value+'&remember='+document.getElementById('remember').value);
+				}
+			}
+		</script>
 	</body>
 </html>

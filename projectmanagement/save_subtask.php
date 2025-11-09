@@ -1,5 +1,6 @@
 <?php
 include('../check_session.php');
+require_once('task_notification.php');
 $conn = connectionDB();
 
 // Ensure clean output buffer at start
@@ -68,6 +69,15 @@ try {
     // Get current timestamp
     $currentDateTime = date('Y-m-d H:i:s');
 
+    // Generate SRN ID for subtask
+    $countQuery = "SELECT COUNT(*) as total FROM pm_projecttasktb";
+    $countResult = mysqli_query($conn, $countQuery);
+    $countRow = mysqli_fetch_assoc($countResult);
+    $currentCount = $countRow['total'] + 1;
+    
+    // Generate SRN
+    $srn_id = "SRN:" . date('YmdHis') . $currentCount;
+
     // Insert query
     $query = "INSERT INTO pm_projecttasktb (
         subject,
@@ -84,7 +94,8 @@ try {
         istask,
         type,
         classificationid,
-        projectid
+        projectid,
+        srn_id
     ) VALUES (
         '$subject',
         '$description',
@@ -100,14 +111,27 @@ try {
         '$isTask',
         'subtask',
         '$classificationId',
-        '$projectId'
+        '$projectId',
+        '$srn_id'
     )";
 
     if (mysqli_query($conn, $query)) {
+        $lastId = mysqli_insert_id($conn);
+        
+        // Send notification for the new subtask
+        try {
+            $emailSent = sendSubtaskCreateNotification($conn, $lastId, $subject, $assignees, $userId, $parentTaskId);
+            if (!$emailSent) {
+                error_log("Failed to send subtask notification email");
+            }
+        } catch (Exception $e) {
+            error_log("Error sending subtask notification: " . $e->getMessage());
+        }
+        
         $response['success'] = true;
         $response['message'] = "Subtask created successfully";
-        $response['last_id'] = mysqli_insert_id($conn);
-        $response['reload'] = true;  // Add this flag to indicate page should reload
+        $response['last_id'] = $lastId;
+        $response['reload'] = true;
     } else {
         throw new Exception("Error creating subtask: " . mysqli_error($conn));
     }

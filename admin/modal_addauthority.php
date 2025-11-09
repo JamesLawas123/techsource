@@ -68,7 +68,7 @@ else {
 							<div class="col-lg-3">
 								<div class="form-group">
 									<label class="block clearfix">User
-										<select class="form-control" name="useridx" id="useridx" onChange="getUser('finduser.php?usermasteridx='+this.value)" <?php if($id2<>0){ echo "disabled";} ?>>	
+										<select class="form-control" name="useridx" id="useridx" <?php if($id2<>0){ echo "disabled";} ?>>	
 											<option value=''>Please select User</option>																													                                    
 											<?php
 												
@@ -256,4 +256,140 @@ else {
 		</div>
 	</div>
 </div>
+<link rel="stylesheet" href="../assets/css/chosen.min.css" />
+<style>
+#myModal_addAuthority .modal-body,
+#myModal_addAuthority .modal-dialog,
+#myModal_addAuthority .modal-content {
+	max-height: 80vh;
+	height: auto;
+}
+#myModal_addAuthority .modal-body {
+	max-height: 75vh;
+	overflow-y: auto;
+	overflow-x: visible;
+	position: relative;
+}
+#signup-box {
+	min-height: 300px;
+}
+/* Fix Chosen dropdown z-index and positioning */
+#myModal_addAuthority .chosen-container {
+	position: relative;
+	z-index: 1;
+}
+#myModal_addAuthority .chosen-container .chosen-drop {
+	z-index: 1060 !important;
+}
+#myModal_addAuthority .chosen-container-active .chosen-drop {
+	z-index: 1060 !important;
+}
+/* Ensure modal doesn't clip the dropdown */
+#myModal_addAuthority .modal-dialog {
+	overflow: visible;
+}
+#myModal_addAuthority .modal-content {
+	overflow: visible;
+	position: relative;
+}
+/* Allow form-group and row to overflow properly */
+#myModal_addAuthority .form-group {
+	overflow: visible;
+	position: relative;
+}
+#myModal_addAuthority .row {
+	overflow: visible;
+}
+</style>
+<script src="../assets/js/chosen.jquery.min.js"></script>
 <script src="../assets/customjs/adminsettings.js"></script>
+<script>
+(function() {
+	// Wait for jQuery and Chosen to be available
+	function waitForDependencies(callback) {
+		if (typeof jQuery !== 'undefined' && typeof jQuery.fn.chosen !== 'undefined') {
+			callback();
+		} else {
+			setTimeout(function() {
+				waitForDependencies(callback);
+			}, 50);
+		}
+	}
+	
+	// Function to initialize Chosen
+	function initChosen() {
+		var $userSelect = jQuery('#useridx');
+		
+		// Check if element exists
+		if ($userSelect.length === 0) {
+			return false;
+		}
+		
+		// Destroy existing Chosen instance if it exists
+		if ($userSelect.next('.chosen-container').length > 0) {
+			try {
+				$userSelect.chosen('destroy');
+			} catch(e) {
+				// Ignore errors if destroy fails
+			}
+		}
+		
+		// Get disabled state before initialization
+		var isDisabled = $userSelect.prop('disabled');
+		
+		try {
+			// Initialize Chosen
+			$userSelect.chosen({
+				search_contains: true,
+				placeholder_text_single: "Please select User",
+				no_results_text: "No user found matching:",
+				width: "100%",
+				allow_single_deselect: true,
+				disable_search_threshold: 10
+			});
+			
+			// If disabled, disable Chosen as well
+			if (isDisabled) {
+				$userSelect.prop('disabled', true);
+				$userSelect.trigger('chosen:updated');
+			}
+			
+			// Handle the onChange event with Chosen
+			$userSelect.off('change.chosen').on('change.chosen', function() {
+				if (typeof getUser === 'function') {
+					getUser('finduser.php?usermasteridx=' + jQuery(this).val());
+				}
+			});
+			
+			return true;
+		} catch(e) {
+			console.error('Error initializing Chosen:', e);
+			return false;
+		}
+	}
+	
+	// Initialize when dependencies are ready
+	waitForDependencies(function() {
+		// Try immediate initialization
+		if (!initChosen()) {
+			// If element doesn't exist yet, wait for it
+			var attempts = 0;
+			var maxAttempts = 50; // 5 seconds max
+			
+			var checkInterval = setInterval(function() {
+				attempts++;
+				if (initChosen() || attempts >= maxAttempts) {
+					clearInterval(checkInterval);
+				}
+			}, 100);
+		}
+	});
+	
+	// Also listen for modal show events (Bootstrap modal)
+	jQuery(document).on('shown.bs.modal shown', '#myModal_addAuthority', function() {
+		waitForDependencies(function() {
+			setTimeout(initChosen, 200);
+		});
+	});
+})();
+</script>

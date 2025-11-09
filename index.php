@@ -131,7 +131,7 @@
 						<ul class="breadcrumb">
 							<li>
 								<i class="ace-icon fa fa-home home-icon"></i>
-								<a href="../index.php">Home</a>
+								<a href="index.php">Home</a>
 							</li>
 							<li class="active">Dashboard</li>
 						</ul><!-- /.breadcrumb -->
@@ -163,7 +163,7 @@
 									<div class="space-6"></div>
 									<div class="col-sm-12 col-md-6 infobox-container">
 										
-										<div class="infobox infobox-green" style="width: 87%;">
+										<div class="infobox infobox-green" style="width: 70.5%;">
 											<div class="infobox-icon">
 												<i class="ace-icon fa fa-ticket"></i>
 											</div>
@@ -171,11 +171,21 @@
 												<div style="display: flex; justify-content: space-between; width: 100%;">
 													<div>
 														<?php
-														// Get total tickets created by the user where istask = 2
-														$tickets_sql = "SELECT COUNT(*) as ticket_count FROM pm_projecttasktb WHERE createdbyid = " . intval($user_id) . " AND istask = 2";
+														// Get total tickets based on user group
+														// If user_groupid is 1 (ADMIN), show all tickets, otherwise only show tickets created by the user
+														$user_groupid = $user['user_groupid'] ?? 0;
+
+														if ($user_groupid == 1) {
+															// For admin users, show all tickets
+															$tickets_sql = "SELECT COUNT(*) as ticket_count FROM pm_projecttasktb WHERE istask = 2";
+														} else {
+															// For non-admin users, show only their tickets
+															$tickets_sql = "SELECT COUNT(*) as ticket_count FROM pm_projecttasktb WHERE createdbyid = " . intval($user_id) . " AND istask = 2";
+														}
+
 														$tickets_result = mysqli_query($conn, $tickets_sql);
 														$ticket_count = 0;
-														
+
 														if ($tickets_result && mysqli_num_rows($tickets_result) > 0) {
 															$tickets = mysqli_fetch_assoc($tickets_result);
 															$ticket_count = $tickets['ticket_count'];
@@ -193,11 +203,20 @@
 												<div class="easy-pie-chart percentage" data-percent="100" data-size="55">
 													<?php 
 													// Get count of tickets with statusid = 1 (New)
-													$new_sql = "SELECT COUNT(*) as new_count 
-																FROM pm_projecttasktb 
-																WHERE createdbyid = " . intval($user_id) . "
-																AND statusid = 1
-																AND istask = 2";
+													if ($user_groupid == 1) {
+														// For admin users, show all tickets
+														$new_sql = "SELECT COUNT(*) as new_count 
+																	FROM pm_projecttasktb 
+																	WHERE statusid = 1
+																	AND istask = 2";
+													} else {
+														// For non-admin users, show only their tickets
+														$new_sql = "SELECT COUNT(*) as new_count 
+																	FROM pm_projecttasktb 
+																	WHERE createdbyid = " . intval($user_id) . "
+																	AND statusid = 1
+																	AND istask = 2";
+													}
 													$new_result = mysqli_query($conn, $new_sql);
 													$new_count = 0;
 													
@@ -222,11 +241,20 @@
 												<div class="easy-pie-chart percentage" data-percent="50" data-size="55">
 													<?php 
 													// Get count of tickets with statusid = 3 (In Progress)
-													$in_progress_sql = "SELECT COUNT(*) as in_progress_count 
+													if ($user_groupid == 1) {
+														// For admin users, show all tickets
+														$in_progress_sql = "SELECT COUNT(*) as in_progress_count 
+																		FROM pm_projecttasktb 
+																		WHERE statusid = 3
+																		AND istask = 2";
+													} else {
+														// For non-admin users, show only their tickets
+														$in_progress_sql = "SELECT COUNT(*) as in_progress_count 
 																		FROM pm_projecttasktb 
 																		WHERE createdbyid = " . intval($user_id) . "
 																		AND statusid = 3
 																		AND istask = 2";
+													}
 													$in_progress_result = mysqli_query($conn, $in_progress_sql);
 													$in_progress_count = 0;
 													
@@ -251,11 +279,20 @@
 												<div class="easy-pie-chart percentage" data-percent="100" data-size="55">
 													<?php 
 													// Get count of tickets with statusid = 4 (Pending)
-													$pending_sql = "SELECT COUNT(*) as pending_count 
-																	FROM pm_projecttasktb 
-																	WHERE createdbyid = " . intval($user_id) . "
-																	AND statusid = 4
-																	AND istask = 2";
+													if ($user_groupid == 1) {
+														// For admin users, show all tickets
+														$pending_sql = "SELECT COUNT(*) as pending_count 
+																		FROM pm_projecttasktb 
+																		WHERE statusid = 4
+																		AND istask = 2";
+													} else {
+														// For non-admin users, show only their tickets
+														$pending_sql = "SELECT COUNT(*) as pending_count 
+																		FROM pm_projecttasktb 
+																		WHERE createdbyid = " . intval($user_id) . "
+																		AND statusid = 4
+																		AND istask = 2";
+													}
 													$pending_result = mysqli_query($conn, $pending_sql);
 													$pending_count = 0;
 													
@@ -280,11 +317,20 @@
 												<div class="easy-pie-chart percentage" data-percent="100" data-size="55">
 											<?php 
 													// Get count of tickets with statusid = 6 (Done)
-													$done_sql = "SELECT COUNT(*) as done_count 
-																 FROM pm_projecttasktb 
-																 WHERE createdbyid = " . intval($user_id) . "
-																 AND statusid = 6
-																 AND istask = 2";
+													if ($user_groupid == 1) {
+														// For admin users, show all tickets
+														$done_sql = "SELECT COUNT(*) as done_count 
+																		FROM pm_projecttasktb 
+																		WHERE statusid = 6
+																		AND istask = 2";
+													} else {
+														// For non-admin users, show only their tickets
+														$done_sql = "SELECT COUNT(*) as done_count 
+																		FROM pm_projecttasktb 
+																		WHERE createdbyid = " . intval($user_id) . "
+																		AND statusid = 6
+																		AND istask = 2";
+													}
 													$done_result = mysqli_query($conn, $done_sql);
 													$done_count = 0;
 													
@@ -309,11 +355,20 @@
 												<div class="easy-pie-chart percentage" data-percent="100" data-size="55">
 													<?php
 													// Get count of tickets with statusid = 2 (Rejected)
-													$reject_sql = "SELECT COUNT(*) as reject_count 
-																   FROM pm_projecttasktb 
-																   WHERE createdbyid = " . intval($user_id) . "
-																   AND statusid = 2
-																   AND istask = 2";
+													if ($user_groupid == 1) {
+														// For admin users, show all tickets
+														$reject_sql = "SELECT COUNT(*) as reject_count 
+																		FROM pm_projecttasktb 
+																		WHERE statusid = 2
+																		AND istask = 2";
+													} else {
+														// For non-admin users, show only their tickets
+														$reject_sql = "SELECT COUNT(*) as reject_count 
+																		FROM pm_projecttasktb 
+																		WHERE createdbyid = " . intval($user_id) . "
+																		AND statusid = 2
+																		AND istask = 2";
+													}
 													$reject_result = mysqli_query($conn, $reject_sql);
 													$reject_count = 0;
 													
@@ -338,11 +393,20 @@
 												<div class="easy-pie-chart percentage" data-percent="100" data-size="55">
 													<?php
 													// Get count of tickets with statusid = 5 (Cancelled)
-													$cancelled_sql = "SELECT COUNT(*) as cancelled_count 
-																	  FROM pm_projecttasktb 
-																	  WHERE createdbyid = " . intval($user_id) . "
-																	  AND statusid = 5
-																	  AND istask = 2";
+													if ($user_groupid == 1) {
+														// For admin users, show all tickets
+														$cancelled_sql = "SELECT COUNT(*) as cancelled_count 
+																		FROM pm_projecttasktb 
+																		WHERE statusid = 5
+																		AND istask = 2";
+													} else {
+														// For non-admin users, show only their tickets
+														$cancelled_sql = "SELECT COUNT(*) as cancelled_count 
+																		FROM pm_projecttasktb 
+																		WHERE createdbyid = " . intval($user_id) . "
+																		AND statusid = 5
+																		AND istask = 2";
+													}
 													$cancelled_result = mysqli_query($conn, $cancelled_sql);
 													$cancelled_count = 0;
 													
@@ -366,7 +430,7 @@
 
 									<div class="col-sm-12 col-md-6 infobox-container">
 										
-										<div class="infobox infobox-blue" style="width: 87%;">
+										<div class="infobox infobox-blue" style="width: 70.5%;">
 											<div class="infobox-icon">
 												<i class="ace-icon fa fa-tasks"></i>
 											</div>
@@ -374,11 +438,21 @@
 												<div style="display: flex; justify-content: space-between; width: 100%;">
 													<div style="margin-left: 15px;">
 														<?php
-														// Get total assignments created by the user where istask = 1
-														$assignments_sql = "SELECT COUNT(*) as assignment_count FROM pm_projecttasktb WHERE createdbyid = " . intval($user_id) . " AND istask = 1";
+														// Get total assignments based on user group
+														// If user_groupid is 1 (ADMIN), show all assignments, otherwise only show assignments created by the user
+														$user_groupid = $user['user_groupid'] ?? 0;
+
+														if ($user_groupid == 1) {
+															// For admin users, show all assignments
+															$assignments_sql = "SELECT COUNT(*) as assignment_count FROM pm_projecttasktb WHERE istask = 1";
+														} else {
+															// For non-admin users, show only their assignments
+															$assignments_sql = "SELECT COUNT(*) as assignment_count FROM pm_projecttasktb WHERE createdbyid = " . intval($user_id) . " AND istask = 1";
+														}
+
 														$assignments_result = mysqli_query($conn, $assignments_sql);
 														$assignment_count = 0;
-														
+
 														if ($assignments_result && mysqli_num_rows($assignments_result) > 0) {
 															$assignments = mysqli_fetch_assoc($assignments_result);
 															$assignment_count = $assignments['assignment_count'];
@@ -395,12 +469,21 @@
 											<div class="infobox-progress">
 												<div class="easy-pie-chart percentage" data-percent="100" data-size="55">
 													<?php 
-													// Get count of assignments with statusid = 1 (New)
-													$assign_new_sql = "SELECT COUNT(*) as new_count 
-																	   FROM pm_projecttasktb 
-																	   WHERE createdbyid = " . intval($user_id) . "
-																	   AND statusid = 1
-																	   AND istask = 1";
+													// New assignments
+													if ($user_groupid == 1) {
+														// For admin users, show all assignments
+														$assign_new_sql = "SELECT COUNT(*) as new_count 
+																		FROM pm_projecttasktb 
+																		WHERE statusid = 1
+																		AND istask = 1";
+													} else {
+														// For non-admin users, show only their assignments
+														$assign_new_sql = "SELECT COUNT(*) as new_count 
+																		FROM pm_projecttasktb 
+																		WHERE createdbyid = " . intval($user_id) . "
+																		AND statusid = 1
+																		AND istask = 1";
+													}
 													$assign_new_result = mysqli_query($conn, $assign_new_sql);
 													$assign_new_count = 0;
 													
@@ -424,12 +507,21 @@
 											<div class="infobox-progress">
 												<div class="easy-pie-chart percentage" data-percent="50" data-size="55">
 													<?php 
-													// Get count of assignments with statusid = 3 (In Progress)
-													$assign_in_progress_sql = "SELECT COUNT(*) as in_progress_count 
-																			   FROM pm_projecttasktb 
-																			   WHERE createdbyid = " . intval($user_id) . "
-																			   AND statusid = 3
-																			   AND istask = 1";
+													// In Progress assignments
+													if ($user_groupid == 1) {
+														// For admin users, show all assignments
+														$assign_in_progress_sql = "SELECT COUNT(*) as in_progress_count 
+																				FROM pm_projecttasktb 
+																				WHERE statusid = 3
+																				AND istask = 1";
+													} else {
+														// For non-admin users, show only their assignments
+														$assign_in_progress_sql = "SELECT COUNT(*) as in_progress_count 
+																				FROM pm_projecttasktb 
+																				WHERE createdbyid = " . intval($user_id) . "
+																				AND statusid = 3
+																				AND istask = 1";
+													}
 													$assign_in_progress_result = mysqli_query($conn, $assign_in_progress_sql);
 													$assign_in_progress_count = 0;
 													
@@ -453,12 +545,21 @@
 											<div class="infobox-progress">
 												<div class="easy-pie-chart percentage" data-percent="100" data-size="55">
 													<?php 
-													// Get count of assignments with statusid = 4 (Pending)
-													$assign_pending_sql = "SELECT COUNT(*) as pending_count 
-																			   FROM pm_projecttasktb 
-																			   WHERE createdbyid = " . intval($user_id) . "
-																			   AND statusid = 4
-																			   AND istask = 1";
+													// Pending assignments
+													if ($user_groupid == 1) {
+														// For admin users, show all assignments
+														$assign_pending_sql = "SELECT COUNT(*) as pending_count 
+																				FROM pm_projecttasktb 
+																				WHERE statusid = 4
+																				AND istask = 1";
+													} else {
+														// For non-admin users, show only their assignments
+														$assign_pending_sql = "SELECT COUNT(*) as pending_count 
+																				FROM pm_projecttasktb 
+																				WHERE createdbyid = " . intval($user_id) . "
+																				AND statusid = 4
+																				AND istask = 1";
+													}
 													$assign_pending_result = mysqli_query($conn, $assign_pending_sql);
 													$assign_pending_count = 0;
 													
@@ -478,16 +579,25 @@
 											</div>
 										</div>
 
-										<div class="infobox infobox-red">
+										<div class="infobox infobox-green">
 											<div class="infobox-progress">
 												<div class="easy-pie-chart percentage" data-percent="100" data-size="55">
 											<?php 
 													// Get count of assignments with statusid = 6 (Done)
-													$assign_done_sql = "SELECT COUNT(*) as done_count 
-																	   FROM pm_projecttasktb 
-																	   WHERE createdbyid = " . intval($user_id) . "
-																	   AND statusid = 6
-																	   AND istask = 1";
+													if ($user_groupid == 1) {
+														// For admin users, show all tickets
+														$assign_done_sql = "SELECT COUNT(*) as done_count 
+																		FROM pm_projecttasktb 
+																		WHERE statusid = 6
+																		AND istask = 1";
+													} else {
+														// For non-admin users, show only their tickets
+														$assign_done_sql = "SELECT COUNT(*) as done_count 
+																		FROM pm_projecttasktb 
+																		WHERE createdbyid = " . intval($user_id) . "
+																		AND statusid = 6
+																		AND istask = 1";
+													}
 													$assign_done_result = mysqli_query($conn, $assign_done_sql);
 													$assign_done_count = 0;
 													
@@ -513,11 +623,20 @@
 												<div class="easy-pie-chart percentage" data-percent="100" data-size="55">
 													<?php
 													// Get count of assignments with statusid = 2 (Rejected)
-													$assign_reject_sql = "SELECT COUNT(*) as reject_count 
-																	   FROM pm_projecttasktb 
-																	   WHERE createdbyid = " . intval($user_id) . "
-																	   AND statusid = 2
-																	   AND istask = 1";
+													if ($user_groupid == 1) {
+														// For admin users, show all tickets
+														$assign_reject_sql = "SELECT COUNT(*) as reject_count 
+																		FROM pm_projecttasktb 
+																		WHERE statusid = 2
+																		AND istask = 1";
+													} else {
+														// For non-admin users, show only their tickets
+														$assign_reject_sql = "SELECT COUNT(*) as reject_count 
+																		FROM pm_projecttasktb 
+																		WHERE createdbyid = " . intval($user_id) . "
+																		AND statusid = 2
+																		AND istask = 1";
+													}
 													$assign_reject_result = mysqli_query($conn, $assign_reject_sql);
 													$assign_reject_count = 0;
 													
@@ -542,11 +661,20 @@
 												<div class="easy-pie-chart percentage" data-percent="100" data-size="55">
 													<?php
 													// Get count of assignments with statusid = 5 (Cancelled)
-													$assign_cancelled_sql = "SELECT COUNT(*) as cancelled_count 
-																			   FROM pm_projecttasktb 
-																			   WHERE createdbyid = " . intval($user_id) . "
-																			   AND statusid = 5
-																			   AND istask = 1";
+													if ($user_groupid == 1) {
+														// For admin users, show all tickets
+														$assign_cancelled_sql = "SELECT COUNT(*) as cancelled_count 
+																		FROM pm_projecttasktb 
+																		WHERE statusid = 5
+																		AND istask = 1";
+													} else {
+														// For non-admin users, show only their tickets
+														$assign_cancelled_sql = "SELECT COUNT(*) as cancelled_count 
+																		FROM pm_projecttasktb 
+																		WHERE createdbyid = " . intval($user_id) . "
+																		AND statusid = 5
+																		AND istask = 1";
+													}
 													$assign_cancelled_result = mysqli_query($conn, $assign_cancelled_sql);
 													$assign_cancelled_count = 0;
 													
@@ -623,8 +751,16 @@
 															<tr>
 																<td><?php echo $classificationName; ?></td>
 																<?php 
-																	// Total tickets in this classification for the current user
-																	$myquery = "SELECT COUNT(id) AS countfeature FROM pm_projecttasktb WHERE classificationid = '$classificationId' AND istask = 2 AND createdbyid = " . intval($user_id) . " AND statusid IN ('1','2','3','4','5','6')";
+																	// Total tickets in this classification
+																	$user_groupid = $user['user_groupid'] ?? 0;
+
+																	if ($user_groupid == 1) {
+																		// For admin users, show all tickets
+																		$myquery = "SELECT COUNT(id) AS countfeature FROM pm_projecttasktb WHERE classificationid = '$classificationId' AND istask = 2 AND statusid IN ('1','2','3','4','5','6')";
+																	} else {
+																		// For non-admin users, show only their tickets
+																		$myquery = "SELECT COUNT(id) AS countfeature FROM pm_projecttasktb WHERE classificationid = '$classificationId' AND istask = 2 AND createdbyid = " . intval($user_id) . " AND statusid IN ('1','2','3','4','5','6')";
+																	}
 																	$myresult = mysqli_query($conn, $myquery);
 																	$totalfeature = 0;
 																	if ($myresult && mysqli_num_rows($myresult) > 0) {
@@ -632,8 +768,14 @@
 																		$totalfeature = $row['countfeature'];
 																	}
 																	
-																	// Ongoing tickets in this classification for the current user
-																	$myquery2 = "SELECT COUNT(id) AS countfeaturenotdone FROM pm_projecttasktb WHERE classificationid = '$classificationId' AND istask = 2 AND createdbyid = " . intval($user_id) . " AND statusid IN ('1','2','3','4','5')";
+																	// Ongoing tickets in this classification
+																	if ($user_groupid == 1) {
+																		// For admin users, show all tickets
+																		$myquery2 = "SELECT COUNT(id) AS countfeaturenotdone FROM pm_projecttasktb WHERE classificationid = '$classificationId' AND istask = 2 AND statusid IN ('1','2','3','4','5')";
+																	} else {
+																		// For non-admin users, show only their tickets
+																		$myquery2 = "SELECT COUNT(id) AS countfeaturenotdone FROM pm_projecttasktb WHERE classificationid = '$classificationId' AND istask = 2 AND createdbyid = " . intval($user_id) . " AND statusid IN ('1','2','3','4','5')";
+																	}
 																	$myresult2 = mysqli_query($conn, $myquery2);
 																	$totalnotdone = 0;
 																	if ($myresult2 && mysqli_num_rows($myresult2) > 0) {
@@ -641,8 +783,14 @@
 																		$totalnotdone = $row2['countfeaturenotdone'];
 																	}
 																	
-																	// Closed tickets in this classification for the current user
-																	$myquery3 = "SELECT COUNT(id) AS countfeaturedone FROM pm_projecttasktb WHERE classificationid = '$classificationId' AND istask = 2 AND createdbyid = " . intval($user_id) . " AND statusid = '6'";
+																	// Closed tickets in this classification
+																	if ($user_groupid == 1) {
+																		// For admin users, show all tickets
+																		$myquery3 = "SELECT COUNT(id) AS countfeaturedone FROM pm_projecttasktb WHERE classificationid = '$classificationId' AND istask = 2 AND statusid = '6'";
+																	} else {
+																		// For non-admin users, show only their tickets
+																		$myquery3 = "SELECT COUNT(id) AS countfeaturedone FROM pm_projecttasktb WHERE classificationid = '$classificationId' AND istask = 2 AND createdbyid = " . intval($user_id) . " AND statusid = '6'";
+																	}
 																	$myresult3 = mysqli_query($conn, $myquery3);
 																	$totaldone = 0;
 																	if ($myresult3 && mysqli_num_rows($myresult3) > 0) {
@@ -716,8 +864,16 @@
 																<tr>
 																	<td><?php echo $classificationName; ?></td>
 																	<?php 
-																		// Total assignments in this classification for the current user
-																		$myquery = "SELECT COUNT(id) AS countfeature FROM pm_projecttasktb WHERE classificationid = '$classificationNameId' AND istask = 1 AND createdbyid = " . intval($user_id) . " AND statusid IN ('1','2','3','4','5','6')";
+																		// Total assignments in this classification
+																		$user_groupid = $user['user_groupid'] ?? 0;
+
+																		if ($user_groupid == 1) {
+																			// For admin users, show all assignments
+																			$myquery = "SELECT COUNT(id) AS countfeature FROM pm_projecttasktb WHERE classificationid = '$classificationNameId' AND istask = 1 AND statusid IN ('1','2','3','4','5','6')";
+																		} else {
+																			// For non-admin users, show only their assignments
+																			$myquery = "SELECT COUNT(id) AS countfeature FROM pm_projecttasktb WHERE classificationid = '$classificationNameId' AND istask = 1 AND createdbyid = " . intval($user_id) . " AND statusid IN ('1','2','3','4','5','6')";
+																		}
 																		$myresult = mysqli_query($conn, $myquery);
 																		$totalfeature = 0;
 																		if ($myresult && mysqli_num_rows($myresult) > 0) {
@@ -725,8 +881,14 @@
 																			$totalfeature = $row['countfeature'];
 																		}
 																	
-																		// Ongoing assignments in this classification for the current user
-																		$myquery2 = "SELECT COUNT(id) AS countfeaturenotdone FROM pm_projecttasktb WHERE classificationid = '$classificationNameId' AND istask = 1 AND createdbyid = " . intval($user_id) . " AND statusid IN ('1','2','3','4','5')";
+																		// Ongoing assignments in this classification
+																		if ($user_groupid == 1) {
+																			// For admin users, show all assignments
+																			$myquery2 = "SELECT COUNT(id) AS countfeaturenotdone FROM pm_projecttasktb WHERE classificationid = '$classificationNameId' AND istask = 1 AND statusid IN ('1','2','3','4','5')";
+																		} else {
+																			// For non-admin users, show only their assignments
+																			$myquery2 = "SELECT COUNT(id) AS countfeaturenotdone FROM pm_projecttasktb WHERE classificationid = '$classificationNameId' AND istask = 1 AND createdbyid = " . intval($user_id) . " AND statusid IN ('1','2','3','4','5')";
+																		}
 																		$myresult2 = mysqli_query($conn, $myquery2);
 																		$totalnotdone = 0;
 																		if ($myresult2 && mysqli_num_rows($myresult2) > 0) {
@@ -734,8 +896,14 @@
 																			$totalnotdone = $row2['countfeaturenotdone'];
 																		}
 																				
-																		// Closed assignments in this classification for the current user
-																		$myquery3 = "SELECT COUNT(id) AS countfeaturedone FROM pm_projecttasktb WHERE classificationid = '$classificationNameId' AND istask = 1 AND createdbyid = " . intval($user_id) . " AND statusid = '6'";
+																		// Closed assignments in this classification
+																		if ($user_groupid == 1) {
+																			// For admin users, show all assignments
+																			$myquery3 = "SELECT COUNT(id) AS countfeaturedone FROM pm_projecttasktb WHERE classificationid = '$classificationNameId' AND istask = 1 AND statusid = '6'";
+																		} else {
+																			// For non-admin users, show only their assignments
+																			$myquery3 = "SELECT COUNT(id) AS countfeaturedone FROM pm_projecttasktb WHERE classificationid = '$classificationNameId' AND istask = 1 AND createdbyid = " . intval($user_id) . " AND statusid = '6'";
+																		}
 																		$myresult3 = mysqli_query($conn, $myquery3);
 																		$totaldone = 0;
 																		if ($myresult3 && mysqli_num_rows($myresult3) > 0) {
